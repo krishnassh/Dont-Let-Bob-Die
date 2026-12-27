@@ -26,6 +26,9 @@ export const Icon = ({ name, size = 30 }: { name: keyof typeof ART; size?: numbe
 
 // The X logo, and the usual line icons (Lucide shapes, ISC licence) for the other buttons.
 const UI = {
+  eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.500 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></>,
+  sound: <><path d="M11 5L6 9H2v6h4l5 4z" /><path d="M15.5 8.500a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14" /></>,
+  muted: <><path d="M11 5L6 9H2v6h4l5 4z" /><path d="M22 9l-6 6M16 9l6 6" /></>,
   x: <path fill="currentColor" stroke="none" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />,
   image: <><rect x="8" y="8" width="14" height="14" rx="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" /></>,
   link: <><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></>,

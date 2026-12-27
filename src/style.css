@@ -177,3 +177,6 @@ progress::-moz-progress-bar { background: #8a63ff; border-radius: 99px; }
 .spinner.small { display: inline-block; width: 18px; height: 18px; border-width: 3px; margin-right: 8px; vertical-align: -3px; }
 .needs button[aria-busy='true'] { opacity: 1; background: #f4f1fe; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.viewers, .sound { display: flex; align-items: center; gap: 6px; }
+.viewers i { display: none; }

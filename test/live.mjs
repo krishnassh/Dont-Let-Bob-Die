@@ -8,12 +8,13 @@ let ip = Math.floor(Math.random() * 200)
 const nextIp = () => `10.${ip}.0.${1 + Math.floor(Math.random() * 250)}`
 
 const cookie = async () => (await fetch(`${BASE}/api/me`)).headers.get('set-cookie').split(';')[0]
-const newDevice = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '')
-const feed = async (jar, from = nextIp(), token = TOKEN, fp = newDevice()) => {
+const hex = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '')
+const newDevice = () => ({ full: hex(), hw: hex(), rich: hex() })
+const feed = async (jar, from = nextIp(), token = TOKEN, fp = newDevice(), pass) => {
   const res = await fetch(`${BASE}/api/feed`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: jar, 'cf-connecting-ip': from },
-    body: JSON.stringify({ token, fp, need: 'food' }),
+    body: JSON.stringify({ token, fp, pass, need: 'food' }),
   })
   return { status: res.status, ...(await res.json()) }
 }
@@ -87,6 +88,13 @@ if (a.state.diedAt) {
   const first = await feed(jar, home, TOKEN, device)
   assert.equal((await feed(await cookie(), home, TOKEN, device)).status, 409)
   check('a private window on the same device does not get a second turn')
+  const other = newDevice()
+  assert.equal((await feed(await cookie(), home, TOKEN, { ...other, hw: device.hw })).status, 409)
+  check('nor does another browser on the same machine and network')
+  assert.equal((await feed(await cookie(), nextIp(), TOKEN, { ...other, rich: device.rich })).status, 409)
+  check('nor does the same computer on another network')
+  assert.equal((await feed(await cookie(), nextIp(), TOKEN, newDevice(), first.pass)).status, 409)
+  check('nor does a browser still holding its pass, whatever else it changed')
   assert.equal(first.status, 200)
   assert.ok(first.me.saveMs > 0)
   assert.equal((await feed(jar)).status, 409)
