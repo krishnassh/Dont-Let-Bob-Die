@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
-import { canFeed, FEED_EVERY_MS, LIMITS, maxSeconds, RESCUE, RESCUERS, rescueLead, utcDay } from '../src/config'
+import { canFeed, FEED_EVERY_MS, LIMITS, maxSeconds, RESCUE, rescueLead, utcDay } from '../src/config'
 import { NEEDS, type Need } from '../src/needs'
+import { pickRescuer } from './rescuers'
 import { viewersShown } from './viewers'
 import type { FeedReply, Save, ServerMessage, State } from '../src/types'
 
@@ -93,7 +94,8 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     const { deadline, total_feeds } = this.meta()
     const now = Date.now()
     if (RESCUE.on && deadline - now <= rescueLead(total_feeds, 1)) {
-      const code = RESCUERS[Math.floor(Math.random() * RESCUERS.length)]
+      const board = this.sql.exec<{ code: string; feeds: number }>('SELECT code, feeds FROM countries').toArray()
+      const code = pickRescuer(Object.fromEntries(board.map((c) => [c.code, c.feeds])))
       const number = total_feeds + 1
       // counts as a feed and for the country, but not as a closest call or a shareable save
       this.ctx.storage.transactionSync(() => {
@@ -133,13 +135,19 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     }
   }
 
-  /** This person's last turn, by cookie or by device, while they still have to wait for the next one. */
-  recent(visitor: string, device = ''): Save | null {
+  /** This person's last turn, while they still have to wait. Only their own cookie or pass can show it. */
+  recent(visitor: string, pass: string | null = null): Save | null {
     const since = Date.now() - FEED_EVERY_MS
     const row =
       this.sql.exec<{ save: string }>('SELECT save FROM recent WHERE visitor = ? AND at > ?', visitor, since).toArray()[0] ??
-      this.sql.exec<{ save: string }>('SELECT save FROM devices WHERE key = ? AND at > ?', device, since).toArray()[0]
+      this.sql.exec<{ save: string }>('SELECT save FROM devices WHERE key = ? AND at > ?', `pass:${pass}`, since).toArray()[0]
     return row ? (JSON.parse(row.save) as Save) : null
+  }
+
+  /** A device that looks like one that just had a turn. */
+  private seen(keys: string[]) {
+    const since = Date.now() - FEED_EVERY_MS
+    return keys.some((key) => this.sql.exec('SELECT 1 FROM devices WHERE key = ? AND at > ?', key, since).toArray().length > 0)
   }
 
   flowered(visitor: string) {
@@ -160,7 +168,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     return true
   }
 
-  async feed(visitor: string, ipHash: string, device: string, code: string, need: Need): Promise<FeedReply> {
+  async feed(visitor: string, ipHash: string, device: { keys: string[]; pass: string | null }, code: string, need: Need): Promise<FeedReply> {
     const now = Date.now()
     if (this.checkDeath()) return { ok: false, reason: 'dead', state: this.snapshot() }
 
@@ -171,8 +179,10 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     this.attempts.set(ipHash, { minute, count })
     if (count > LIMITS.attemptsPerIpPerMinute) return { ok: false, reason: 'busy' }
 
-    const already = this.recent(visitor, device)
+    const already = this.recent(visitor, device.pass)
     if (already) return { ok: false, reason: 'fed', me: already, state: this.snapshot() }
+    // a lookalike is refused without being shown the other turn
+    if (this.seen(device.keys)) return { ok: false, reason: 'fed', state: this.snapshot() }
 
     const day = utcDay(now)
     // the `day` column of ips holds the number of the current waiting period
@@ -189,7 +199,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     this.ctx.storage.transactionSync(() => {
       this.refill(need, deadline)
       this.sql.exec('UPDATE meta SET total_feeds = ?, last_country = ?', number, code)
-      this.sql.exec('INSERT OR REPLACE INTO devices VALUES (?, ?, ?)', device, now, JSON.stringify(me))
+      for (const key of [...device.keys, `pass:${me.id}`]) this.sql.exec('INSERT OR REPLACE INTO devices VALUES (?, ?, ?)', key, now, JSON.stringify(me))
       this.sql.exec('DELETE FROM devices WHERE at <= ?', now - FEED_EVERY_MS)
       this.sql.exec('INSERT OR REPLACE INTO recent VALUES (?, ?, ?)', visitor, now, JSON.stringify(me))
       this.sql.exec('INSERT INTO ips VALUES (?, ?, 1) ON CONFLICT (hash, day) DO UPDATE SET feeds = feeds + 1', ipHash, period)

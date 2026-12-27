@@ -19,7 +19,7 @@ export type State = {
 }
 
 export type FeedReply =
-  | { ok: true; me: Save; state: State }
+  | { ok: true; me: Save; state: State; pass?: string }
   | { ok: false; reason: 'dead' | 'fed' | 'busy' | 'robot' | 'broken'; me?: Save; state?: State }
 
 export type ServerMessage = { type: 'state'; state: State } | { type: 'time'; t0: number; now: number; viewers: number }

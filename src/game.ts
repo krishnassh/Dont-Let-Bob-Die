@@ -1,7 +1,7 @@
 // The browser's view of the one Bob. The server decides everything; this only draws the countdown in between.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FEED_EVERY_MS, maxSeconds } from './config'
-import { fingerprint } from './fingerprint'
+import { fingerprint, keepPass, pass } from './fingerprint'
 import { moodFor, sendSnack } from './mood'
 import type { Need } from './needs'
 import { prepareTurnstile, turnstileToken } from './turnstile'
@@ -119,8 +119,9 @@ export function useGame() {
     try {
       const token = await turnstileToken()
       myFeedInFlight.current = true
-      const response = await fetch('/api/feed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, need, fp: await fingerprint() }) })
+      const response = await fetch('/api/feed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, need, fp: await fingerprint(), pass: pass() }) })
       const reply = (await response.json()) as FeedReply
+      if (reply.ok && reply.pass) keepPass(reply.pass)
       if (reply.ok) {
         setPct(null)
         setMe(reply.me)

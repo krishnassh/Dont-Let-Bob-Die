@@ -1,5 +1,6 @@
 import { needOf } from '../src/needs'
 import type { FeedReply, State } from '../src/types'
+import { network } from './device'
 import { CLIENT_ACTIONS, track } from './telemetry'
 import type { Bob } from './bob'
 import { cardImage, findSave, page } from './pages'
@@ -108,25 +109,37 @@ export default {
     if (url.pathname === '/api/feed' && request.method === 'POST') {
       if (foreign) return json({ error: 'wrong origin' }, 403)
       const ip = request.headers.get('cf-connecting-ip') ?? '127.0.0.1'
-      const body = await request.json<{ token?: unknown; need?: unknown; fp?: unknown }>().catch(() => null)
+      const body = await request.json<{ token?: unknown; need?: unknown; fp?: { full?: unknown; hw?: unknown; rich?: unknown }; pass?: unknown }>().catch(() => null)
       const need = needOf(body?.need)?.id
       const fp = body?.fp
-      if (!need || !isDevice(fp) || !(await human(body?.token, env.TURNSTILE_SECRET_KEY, ip))) {
+      if (!need || !fp || !isDevice(fp.full) || !isDevice(fp.hw) || !(await human(body?.token, env.TURNSTILE_SECRET_KEY, ip))) {
         ctx.waitUntil(track(env.DB, request, 'care', { result: 'robot' }))
         return json({ ok: false, reason: 'robot' } satisfies FeedReply, 403)
       }
 
+      // Tor hides everything this check relies on
+      if (request.cf?.country === 'T1') {
+        ctx.waitUntil(track(env.DB, request, `care:${need}`, { device: fp.full, result: 'tor' }))
+        return json({ ok: false, reason: 'busy' } satisfies FeedReply, 429)
+      }
+
       const visitor = await visitorFrom(request, env.COOKIE_SECRET)
       // used for the rate limits; the raw address is kept separately, in the telemetry table
-      const ipHash = await hmac(env.COOKIE_SECRET, `ip:${new Date().toISOString().slice(0, 10)}:${ip}`)
+      const ipHash = await hmac(env.COOKIE_SECRET, `ip:${new Date().toISOString().slice(0, 10)}:${network(ip)}`)
       // from Cloudflare, never from the browser. Tor and unknown become XX.
       const country = String(request.cf?.country ?? '')
-      // address plus fingerprint: a private window matches, but two identical phones elsewhere do not
-      const device = await hmac(env.COOKIE_SECRET, `device:${ip}:${fp}`)
-      const reply = await bob.feed(visitor.id, ipHash, device, /^[A-Z]{2}$/.test(country) ? country : 'XX', need)
-      ctx.waitUntil(track(env.DB, request, `care:${need}`, { device: fp, visitor: visitor.id, result: reply.ok ? 'ok' : reply.reason }))
+      // any one of these matching means the same player, for one cooldown
+      const net = network(ip)
+      const names = [`browser:${net}:${fp.full}`, `machine:${net}:${fp.hw}`]
+      if (isDevice(fp.rich)) names.push(`rich:${fp.rich}`)
+      const keys = await Promise.all(names.map((n) => hmac(env.COOKIE_SECRET, n)))
+      const [passId, signature] = typeof body.pass === 'string' ? body.pass.split('.') : []
+      const own = passId && signature === (await hmac(env.COOKIE_SECRET, `pass:${passId}`)) ? passId : null
+      const reply = await bob.feed(visitor.id, ipHash, { keys, pass: own }, /^[A-Z]{2}$/.test(country) ? country : 'XX', need)
+      ctx.waitUntil(track(env.DB, request, `care:${need}`, { device: fp.full, visitor: visitor.id, result: reply.ok ? 'ok' : reply.reason }))
       const status = reply.ok ? 200 : reply.reason === 'dead' ? 410 : reply.reason === 'busy' ? 429 : 409
-      return json(reply, status, visitor.cookie)
+      const signed = reply.ok ? `${reply.me.id}.${await hmac(env.COOKIE_SECRET, `pass:${reply.me.id}`)}` : undefined
+      return json(signed ? { ...reply, pass: signed } : reply, status, visitor.cookie)
     }
 
     if (url.pathname === '/api/flower' && request.method === 'POST') {

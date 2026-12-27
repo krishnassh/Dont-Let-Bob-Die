@@ -4,7 +4,7 @@ import { FEED_EVERY_MS, GAME, RESCUE } from './config'
 import { LEVELS, levelFor } from './levels'
 import { useEmote } from './emotes'
 import { report } from './fingerprint'
-import { Icon } from './icons'
+import { Icon, UiIcon } from './icons'
 import { ShareButtons } from './share'
 import { NEEDS, needOf } from './needs'
 import { countryName, Flag } from './flags'
@@ -232,8 +232,9 @@ export default function App() {
         <div className="first">
           <header>
             <span className="mark"><img src="/bob.svg" alt="" width={24} height={24} />Don't Let Bob Die</span>
-            <span className="viewers"><i />{state ? num(state.viewers) : '–'}<span className="sr"> people </span> watching</span>
+            <span className="viewers"><UiIcon name="eye" size={16} />{state ? num(state.viewers) : '–'}<span className="sr"> people </span> watching</span>
             <button className="sound" aria-pressed={soundOn} onClick={() => { sound.unlock(); sound.setSound(!soundOn); if (!soundOn) sound.giggle(); report(soundOn ? 'sound_off' : 'sound_on'); setSoundOn(!soundOn) }}>
+              <UiIcon name={soundOn ? 'sound' : 'muted'} size={16} />
               Sound {soundOn ? 'on' : 'off'}
             </button>
           </header>

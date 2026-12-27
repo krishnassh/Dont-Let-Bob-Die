@@ -41,4 +41,4 @@ Merging does not deploy. `npm run deploy` publishes the **live** Bob and needs a
 
 ## What is collected
 
-Every visit and action is written to the `events` table in D1 with the raw IP address, a device fingerprint, the visitor cookie id, country and browser. Nothing deletes it. The "watching" number is padded to 9 to 40 (`worker/viewers.ts`).
+Every visit and action is written to the `events` table in D1 with the raw IP address, a device fingerprint, the visitor cookie id, country and browser. Nothing deletes it. For the 10 minute cooldown a player is matched by cookie, a signed pass in the browser, and fingerprints (`src/fingerprint.ts`); those matching keys are dropped after the cooldown. The "watching" number is padded to 9 to 40 (`worker/viewers.ts`).
