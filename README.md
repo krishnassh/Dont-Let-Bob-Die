@@ -1,6 +1,6 @@
 # Don't Let Bob Die
 
-One shared creature. Anyone can feed him once every 5 minutes. The timer starts at 10 minutes. With 5 to 30 seconds left, the server feeds him as a random country; the site does not say these saves are automatic. With `RESCUE.on = false` in `src/config.ts`, he dies for good when the timer hits zero.
+One shared creature with four needs (food, water, bath, play), each running down on its own. Anyone can feed him once every 10 minutes. The timer starts at 10 minutes. With 5 to 30 seconds left, the server feeds him as a random country; the site does not say these saves are automatic. With `RESCUE.on = false` in `src/config.ts`, he dies for good when the timer hits zero.
 
 Live: https://feedbob.enterprised.dev
 
@@ -38,3 +38,7 @@ npm run test:live   # server rules, with `npm run dev` running
 Work on a branch and open a pull request into `main`.
 
 Merging does not deploy. `npm run deploy` publishes the **live** Bob and needs access to the Cloudflare account.
+
+## What is collected
+
+Every visit and action is written to the `events` table in D1 with the raw IP address, a device fingerprint, the visitor cookie id, country and browser. Nothing deletes it. The "watching" number is padded to 9 to 40 (`worker/viewers.ts`).

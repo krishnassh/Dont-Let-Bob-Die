@@ -1,4 +1,6 @@
+import { needOf } from '../src/needs'
 import type { FeedReply, State } from '../src/types'
+import { CLIENT_ACTIONS, track } from './telemetry'
 import type { Bob } from './bob'
 import { cardImage, findSave, page } from './pages'
 
@@ -41,6 +43,8 @@ async function human(token: unknown, secret: string, ip: string) {
 const json = (data: unknown, status = 200, cookie: string | null = null) =>
   Response.json(data, { status, headers: { 'cache-control': 'no-store', ...(cookie ? { 'set-cookie': cookie } : {}) } })
 
+const isDevice = (fp: unknown): fp is string => typeof fp === 'string' && /^[0-9a-f]{64}$/.test(fp)
+
 // polling fallback: many clients without a WebSocket share one read per second
 let polled: { at: number; state: State } | null = null
 
@@ -66,13 +70,25 @@ export default {
         const save = await findSave(env.DB, url.pathname.slice('/api/save/'.length))
         return save ? json(save) : json({ error: 'not found' }, 404)
       }
-      if (url.pathname === '/' || url.pathname === '/memory' || url.pathname.startsWith('/s/')) return page(url, env.ASSETS, env.DB, state)
+      if (url.pathname === '/' || url.pathname === '/memory' || url.pathname.startsWith('/s/')) {
+        ctx.waitUntil(track(env.DB, request, 'visit', { result: url.pathname }))
+        return page(url, env.ASSETS, env.DB, state)
+      }
     }
 
     if (url.pathname === '/api/ws') {
       if (request.headers.get('upgrade') !== 'websocket') return json({ error: 'expected a websocket' }, 426)
       if (foreign) return json({ error: 'wrong origin' }, 403)
       return bob.fetch(request)
+    }
+
+    if (url.pathname === '/api/event' && request.method === 'POST') {
+      if (foreign) return json({ error: 'wrong origin' }, 403)
+      const body = await request.json<{ action?: unknown; fp?: unknown }>().catch(() => null)
+      const action = CLIENT_ACTIONS.find((a) => a === body?.action)
+      if (!action) return json({ error: 'unknown action' }, 400)
+      ctx.waitUntil(track(env.DB, request, action, { device: isDevice(body?.fp) ? body.fp : undefined }))
+      return json({ ok: true })
     }
 
     if (url.pathname === '/api/state' && request.method === 'GET') {
@@ -92,15 +108,23 @@ export default {
     if (url.pathname === '/api/feed' && request.method === 'POST') {
       if (foreign) return json({ error: 'wrong origin' }, 403)
       const ip = request.headers.get('cf-connecting-ip') ?? '127.0.0.1'
-      const body = await request.json<{ token?: unknown }>().catch(() => null)
-      if (!(await human(body?.token, env.TURNSTILE_SECRET_KEY, ip))) return json({ ok: false, reason: 'robot' } satisfies FeedReply, 403)
+      const body = await request.json<{ token?: unknown; need?: unknown; fp?: unknown }>().catch(() => null)
+      const need = needOf(body?.need)?.id
+      const fp = body?.fp
+      if (!need || !isDevice(fp) || !(await human(body?.token, env.TURNSTILE_SECRET_KEY, ip))) {
+        ctx.waitUntil(track(env.DB, request, 'care', { result: 'robot' }))
+        return json({ ok: false, reason: 'robot' } satisfies FeedReply, 403)
+      }
 
       const visitor = await visitorFrom(request, env.COOKIE_SECRET)
-      // salted with the secret and the day, so it cannot be reversed or followed from day to day; the IP is never stored
+      // used for the rate limits; the raw address is kept separately, in the telemetry table
       const ipHash = await hmac(env.COOKIE_SECRET, `ip:${new Date().toISOString().slice(0, 10)}:${ip}`)
       // from Cloudflare, never from the browser. Tor and unknown become XX.
       const country = String(request.cf?.country ?? '')
-      const reply = await bob.feed(visitor.id, ipHash, /^[A-Z]{2}$/.test(country) ? country : 'XX')
+      // address plus fingerprint: a private window matches, but two identical phones elsewhere do not
+      const device = await hmac(env.COOKIE_SECRET, `device:${ip}:${fp}`)
+      const reply = await bob.feed(visitor.id, ipHash, device, /^[A-Z]{2}$/.test(country) ? country : 'XX', need)
+      ctx.waitUntil(track(env.DB, request, `care:${need}`, { device: fp, visitor: visitor.id, result: reply.ok ? 'ok' : reply.reason }))
       const status = reply.ok ? 200 : reply.reason === 'dead' ? 410 : reply.reason === 'busy' ? 429 : 409
       return json(reply, status, visitor.cookie)
     }
@@ -110,6 +134,7 @@ export default {
       const visitor = await visitorFrom(request, env.COOKIE_SECRET)
       const ipHash = await hmac(env.COOKIE_SECRET, `flower:${request.headers.get('cf-connecting-ip') ?? '127.0.0.1'}`)
       const ok = await bob.flower(visitor.id, ipHash)
+      ctx.waitUntil(track(env.DB, request, 'flower', { visitor: visitor.id, result: ok ? 'ok' : 'refused' }))
       return json({ ok }, ok ? 200 : 409, visitor.cookie)
     }
 

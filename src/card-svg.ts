@@ -14,7 +14,7 @@ const LOOK: Record<Mood, { tone: keyof typeof PALETTE; health: string; mouth: st
   happy: { tone: 'purple', health: '#6CCB78', mouth: 'M15 47q4 5 9 4' },
   hungry: { tone: 'purple', health: '#F2C53D', mouth: 'M16 50q4-2 8 2' },
   worried: { tone: 'yellow', health: '#F05A28', mouth: 'M16 52q4-5 8 1' },
-  dying: { tone: 'pink', health: '#E5352B', mouth: 'M16 52q4-5 8 1' },
+  dying: { tone: 'orange', health: '#E5352B', mouth: 'M16 52q4-5 8 1' },
   dead: { tone: 'grey', health: '#8A8A93', mouth: 'M16 51h8' },
 }
 

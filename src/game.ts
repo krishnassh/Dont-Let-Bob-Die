@@ -1,13 +1,15 @@
 // The browser's view of the one Bob. The server decides everything; this only draws the countdown in between.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { FEED_EVERY_MS, maxSeconds } from './config'
+import { fingerprint } from './fingerprint'
 import { moodFor, sendSnack } from './mood'
+import type { Need } from './needs'
 import { prepareTurnstile, turnstileToken } from './turnstile'
 import type { FeedReply, Save, ServerMessage, State } from './types'
 
 const PROBLEMS = {
   dead: 'Too late. Bob is gone.',
-  fed: 'You just fed him. Give it a few minutes.',
+  fed: 'You can’t help again yet. Ask a friend!',
   busy: 'Too many feeds from your network. Try later.',
   robot: 'Are you a robot? Please try again.',
   broken: 'Bob cannot eat right now. Try again soon.',
@@ -44,6 +46,7 @@ export function useGame() {
     let retry: ReturnType<typeof setTimeout>
     let poll: ReturnType<typeof setInterval> | undefined
     let tries = 0
+    let beat: ReturnType<typeof setInterval>
 
     const connect = () => {
       let best = Infinity // round trip of the best clock sample on this connection
@@ -54,10 +57,16 @@ export function useGame() {
         clearInterval(poll)
         poll = undefined
         for (const delay of [0, 300, 900]) setTimeout(ping, delay)
+        clearInterval(beat)
+        beat = setInterval(ping, 5000) // also brings the watching number
       }
       ws.onmessage = (event) => {
         const message = JSON.parse(event.data as string) as ServerMessage
         if (message.type === 'time') {
+          if (latest.current) {
+            latest.current = { ...latest.current, viewers: message.viewers }
+            setState(latest.current)
+          }
           const trip = Date.now() - message.t0
           if (trip < best) {
             best = trip
@@ -87,6 +96,7 @@ export function useGame() {
       closed = true
       clearTimeout(retry)
       clearInterval(poll)
+      clearInterval(beat)
       ws.close()
     }
   }, [apply])
@@ -102,13 +112,13 @@ export function useGame() {
     return () => clearInterval(id)
   }, [])
 
-  const feed = useCallback(async () => {
+  const feed = useCallback(async (need: Need) => {
     setFeeding(true)
     setProblem('')
     try {
       const token = await turnstileToken()
       myFeedInFlight.current = true
-      const response = await fetch('/api/feed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token }) })
+      const response = await fetch('/api/feed', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token, need, fp: await fingerprint() }) })
       const reply = (await response.json()) as FeedReply
       if (reply.ok) {
         setPct(null)

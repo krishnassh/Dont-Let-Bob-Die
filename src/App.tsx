@@ -2,6 +2,10 @@ import { Component, lazy, memo, Suspense, useEffect, useMemo, useState, type Rea
 import { Badge } from './badge'
 import { FEED_EVERY_MS, GAME, RESCUE } from './config'
 import { LEVELS, levelFor } from './levels'
+import { useEmote } from './emotes'
+import { report } from './fingerprint'
+import { Icon } from './icons'
+import { NEEDS, needOf } from './needs'
 import { countryName, Flag } from './flags'
 import { useParams } from 'react-router'
 import { clock, span } from './format'
@@ -28,7 +32,7 @@ class Fallback extends Component<{ children: ReactNode }, { failed: boolean }> {
 type Game = ReturnType<typeof useGame>
 
 function Saved({ me, now }: { me: NonNullable<Game['me']>; now: number }) {
-  const text = `I saved Bob with ${span(me.saveMs)} left. Don't let him die.`
+  const text = `I ${needOf(me.need)?.verb ?? 'saved him'} with ${span(me.saveMs)} left. Bob needs more than me, come help!`
   const link = `${location.origin}/s/${me.id}`
   const tweet = `https://x.com/intent/tweet?${new URLSearchParams({ text, url: link })}`
   // made up front, so the buttons can act inside the click (Safari requires that for share and clipboard)
@@ -44,19 +48,22 @@ function Saved({ me, now }: { me: NonNullable<Game['me']>; now: number }) {
   // the phone's own share sheet, with the picture when it can take one
   const share = () => {
     const files = image && navigator.canShare?.({ files: [image] }) ? [image] : undefined
+    report('share')
     void navigator.share({ files, text, url: link }).catch(() => {})
   }
   return (
     <div className="saved" role="status">
-      <p className="big">You saved Bob with {span(me.saveMs)} left</p>
+      <p className="big">You {needOf(me.need)?.verb} with {span(me.saveMs)} left</p>
+      <p><b>You can't help again yet. Ask a friend!</b></p>
+      <AskFriend />
       <p>Feed #{num(me.number)} · <Flag code={me.code} /> {countryName(me.code)}</p>
-      <a className="share" href={tweet} target="_blank" rel="noopener noreferrer">Share on X</a>
+      <a className="share" href={tweet} onClick={() => report('share_x')} target="_blank" rel="noopener noreferrer">Ask friends on X</a>
       <div className="row">
-        {url && <a href={url} download="i-saved-bob.png">Download image</a>}
+        {url && <a href={url} download="i-saved-bob.png" onClick={() => report('download_image')}>Download image</a>}
         {'share' in navigator && <button onClick={share}>Share</button>}
-        <button onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}>{copied ? 'Copied!' : 'Copy link'}</button>
+        <button onClick={() => { report('copy_link'); void navigator.clipboard.writeText(link).then(() => setCopied(true)) }}>{copied ? 'Copied!' : 'Copy link'}</button>
       </div>
-      <p className="note">Feed him again in <span className="num">{clock(Math.max(0, me.at + FEED_EVERY_MS - now))}</span></p>
+      <p className="note">Your next turn in <span className="num">{clock(Math.max(0, me.at + FEED_EVERY_MS - now))}</span></p>
     </div>
   )
 }
@@ -68,6 +75,7 @@ function Funeral({ game }: { game: Game }) {
   const memory = `${location.origin}/memory`
   const text = `Bob is gone. He ate ${num(state?.totalFeeds ?? 0)} snacks.`
   const share = () => {
+    report('share_memory')
     if ('share' in navigator) void navigator.share({ text, url: memory }).catch(() => {})
     else open(`https://x.com/intent/tweet?${new URLSearchParams({ text, url: memory })}`, '_blank', 'noopener')
   }
@@ -100,13 +108,68 @@ function Friend() {
 function Leaderboard({ countries, dead }: { countries: State['countries']; dead: boolean }) {
   return (
     <aside className="board">
-      <h2>{dead ? "Bob's best friends" : 'Who feeds Bob'}</h2>
+      <h2>{dead ? "Bob's best friends" : 'Who looks after Bob'}</h2>
       {countries.length === 0 && <p>No feeds yet. Be the first.</p>}
       <ol className="rows">
         {countries.slice(0, dead ? 5 : 10).map((c, i) => (
           <li key={c.code}><span className="rank">{i + 1}</span><Flag code={c.code} /> {countryName(c.code)}<b>{num(c.feeds)}</b></li>
         ))}
       </ol>
+    </aside>
+  )
+}
+
+const FEELING = { happy: 'Happy', hungry: 'Peckish', worried: 'Worried', dying: 'In trouble', dead: 'Gone' }
+
+/** How Bob is doing right now: tummy and next level. */
+/** What is left of each need, as a share of the current maximum. */
+const leftOf = (game: Game) =>
+  NEEDS.map((n) => ({
+    ...n,
+    pct: game.state ? Math.round(Math.min(100, Math.max(0, ((game.state.needs[n.id] - game.now) / game.maxMs) * 100))) : 100,
+  }))
+
+function Needs({ game, waiting }: { game: Game; waiting: boolean }) {
+  return (
+    <div className="needs">
+      {leftOf(game).map((n) => (
+        <button key={n.id} className={n.pct < 30 ? 'low' : ''} disabled={!game.state || game.feeding || waiting} onClick={() => void game.feed(n.id)}>
+          <Icon name={n.id} size={38} />
+          {n.label}
+          <progress max={100} value={n.pct} aria-label={`${n.label} left`} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Asks someone else to take the next turn. */
+function AskFriend() {
+  const [copied, setCopied] = useState(false)
+  const ask = () => {
+    report('ask_friend')
+    const data = { text: 'Bob needs food, water, a bath and playtime. I can only do one. Help me?', url: location.origin }
+    if (typeof navigator.share === 'function') void navigator.share(data).catch(() => {})
+    else void navigator.clipboard.writeText(`${data.text} ${data.url}`).then(() => setCopied(true))
+  }
+  return <button className="memory ask" onClick={ask}>{copied ? 'Copied! Send it to a friend' : <><Icon name="letter" size={22} /> Ask a friend to help</>}</button>
+}
+
+/** How Bob is doing right now: every need, and the next level. */
+function About({ game, feeds, level }: { game: Game; feeds: number; level: number }) {
+  const next = LEVELS[level + 1]
+  return (
+    <aside className="about">
+      <h2>How's Bob?</h2>
+      <p className="feeling">{FEELING[game.mood]}</p>
+      {leftOf(game).map((n) => (
+        <label key={n.id}><Icon name={n.id} size={20} /> {n.label} <b>{n.pct}%</b><progress className="tummy" max={100} value={n.pct} /></label>
+      ))}
+      <label>
+        {LEVELS[level].name} <b>{next ? `${num(feeds)} / ${num(next.at)}` : 'max!'}</b>
+        <progress max={next ? next.at - LEVELS[level].at : 1} value={next ? feeds - LEVELS[level].at : 1} />
+      </label>
+      <p className="tip"><Icon name="star" size={16} /> Psst: tap Bob to say hi</p>
     </aside>
   )
 }
@@ -130,7 +193,7 @@ function Stats({ game }: { game: Game }) {
       <h2>How it works</h2>
       <ul>
         <li>There is only one Bob. The whole planet shares him.</li>
-        <li>Feed him and the timer starts again. You can feed him once every {FEED_EVERY_MS / 60_000} minutes.</li>
+        <li>He needs {NEEDS.map((n) => n.label.toLowerCase()).join(', ')}, and each runs out on its own. You can do one thing every {FEED_EVERY_MS / 60_000} minutes, so bring friends.</li>
         <li>
           The more Bob eats, the faster he gets hungry. The timer starts at {GAME.baseSeconds / 60} minutes and halves every{' '}
           {num(GAME.halfLifeFeeds)} feeds, down to {GAME.minSeconds} seconds. Right now it is <b>{clock(game.maxMs)}</b>.
@@ -156,6 +219,8 @@ export default function App() {
   const level = levelFor(feeds)
   const next = LEVELS[level + 1]
   const [sound, setSound] = useState(false)
+  const { emote, say } = useEmote(mood)
+  const lowest = leftOf(game).reduce((a, b) => (b.pct < a.pct ? b : a))
 
   useEffect(() => {
     if (!sound) return
@@ -167,11 +232,12 @@ export default function App() {
   return (
     <main className={mood}>
       <div className="layout">
+        <About game={game} feeds={feeds} level={level} />
         <div className="first">
           <header>
             <span className="mark"><img src="/bob.svg" alt="" width={24} height={24} />Don't Let Bob Die</span>
             <span className="viewers"><i />{state ? num(state.viewers) : '–'}<span className="sr"> people </span> watching</span>
-            <button className="sound" aria-pressed={sound} onClick={() => { if (!sound) nom(); setSound(!sound) }}>
+            <button className="sound" aria-pressed={sound} onClick={() => { if (!sound) nom(); report(sound ? 'sound_off' : 'sound_on'); setSound(!sound) }}>
               Sound {sound ? 'on' : 'off'}
             </button>
           </header>
@@ -179,30 +245,34 @@ export default function App() {
           {dead && state ? (
           <p className="life">Born {when(state.bornAt)}<br />Died {when(state.diedAt ?? now)}</p>
         ) : (
-          <p className="timer num" role="timer" aria-label="Time left to feed Bob">{left === null ? '–:––' : clock(left)}</p>
+          <p className="timer num" role="timer" aria-label="Time left until Bob runs out of something">{left === null ? '–:––' : clock(left)}</p>
         )}
         {!dead && <Friend />}
           {!dead && state && (
             <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${next.name}: ${num(feeds)} / ${num(next.at)} feeds` : ''}</p>
           )}
-          <div className="stage">
+          <div className="stage" onClick={(e) => { if (e.target instanceof HTMLCanvasElement) report('tap_bob') }}>
+            {!dead && <p className="bubble" key={say} aria-hidden="true">{mood === 'happy' ? say : lowest.ask}</p>}
             <Fallback>
               <Suspense fallback={still}>
-                <Scene mood={mood} level={level} flowers={state?.flowers ?? 0} fallback={still} />
+                <Scene mood={mood} emote={emote} level={level} flowers={state?.flowers ?? 0} fallback={still} />
               </Suspense>
             </Fallback>
           </div>
           {dead ? (
-          <Funeral game={game} />
-        ) : me ? (
-            <Saved me={me} now={now} />
+            <Funeral game={game} />
           ) : (
             <>
-              <button className="feed" onClick={() => void game.feed()} disabled={!state || game.feeding}>
-              {!state ? 'WAKING BOB…' : game.feeding ? 'FEEDING…' : 'FEED BOB'}
-            </button>
-            {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
-              <p className="note">One feed per person every {FEED_EVERY_MS / 60_000} minutes. {!RESCUE.on && "If the timer hits zero, he's gone forever."}</p>
+              <Needs game={game} waiting={!!me} />
+              {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
+              {me ? (
+                <Saved me={me} now={now} />
+              ) : (
+                <>
+                  <p className="note">Pick one! Then you wait {FEED_EVERY_MS / 60_000} minutes, so ask a friend for the rest. {!RESCUE.on && "If any runs out, he's gone forever."}</p>
+                  <AskFriend />
+                </>
+              )}
             </>
           )}
         </div>

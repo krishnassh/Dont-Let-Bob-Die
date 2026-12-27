@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { maxSeconds } from '../src/config.ts'
+import { viewersShown } from '../worker/viewers.ts'
 import { clock, span } from '../src/format.ts'
 
 test('max time halves every 5000 feeds and never drops under 3s', () => {
@@ -17,4 +18,12 @@ test('countdown text', () => {
   assert.equal(clock(-5), '0.0')
   assert.equal(span(4_270), '4.2 seconds')
   assert.equal(span(151_000), '2m 31s')
+})
+
+test('watching stays between 9 and 40 until the real count is higher', () => {
+  for (let now = 0; now < 5_000_000; now += 3_137) {
+    const n = viewersShown(2, now)
+    assert.ok(n >= 9 && n <= 40)
+    assert.equal(viewersShown(500, now), 500)
+  }
 })

@@ -4,7 +4,9 @@ import { useEffect, useMemo, useRef, type ComponentRef, type RefObject } from 'r
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { FACE_CAMERA, IsoBox, Label, LINE, PALETTE, type Tone } from './iso'
-import { calm, type Mood } from './mood'
+import { heartShape } from './Decor'
+import type { Emote } from './emotes'
+import { calm, feedBus, type Mood } from './mood'
 
 const W = 1.8, H = 1.6, D = 1.7, R = 0.36
 const FOOT = 0.22
@@ -33,7 +35,7 @@ const SKIN: Record<Mood, Tone> = {
   happy: PALETTE.purple,
   hungry: PALETTE.purple,
   worried: PALETTE.yellow,
-  dying: PALETTE.pink,
+  dying: PALETTE.orange,
   dead: PALETTE.grey,
 }
 const HEALTH: Record<Mood, string> = { happy: '#6CCB78', hungry: '#F2C53D', worried: '#F05A28', dying: '#E5352B', dead: '#8A8A93' }
@@ -61,7 +63,7 @@ function Crown() {
   )
 }
 
-export function Bob({ mood, level, gulpAt, mouthSoon }: { level: number; mood: Mood; gulpAt: RefObject<number>; mouthSoon: RefObject<boolean> }) {
+export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; mood: Mood; emote: Emote; gulpAt: RefObject<number>; mouthSoon: RefObject<boolean> }) {
   const zoom = useThree((s) => s.camera.zoom)
   const t0 = (LINE + 0.4) / zoom // outline thickness in world units
 
@@ -108,6 +110,10 @@ export function Bob({ mood, level, gulpAt, mouthSoon }: { level: number; mood: M
   const open = useRef<(THREE.Group | null)[]>([])
   const shut = useRef<(THREE.Group | null)[]>([])
   const dead = useRef<(THREE.Group | null)[]>([])
+  const love = useRef<(THREE.Group | null)[]>([])
+  const brows = useRef<(THREE.Group | null)[]>([])
+  const tears = useRef<(THREE.Group | null)[]>([])
+  const tongue = useRef<THREE.Group>(null!)
   const smile = useRef<ComponentRef<typeof Line>>(null!)
   const gape = useRef<THREE.Group>(null!)
   const antenna = useRef<ComponentRef<typeof Line>>(null!)
@@ -208,22 +214,43 @@ export function Bob({ mood, level, gulpAt, mouthSoon }: { level: number; mood: M
     eyes.current.forEach((eye, i) => {
       if (!eye) return
       eye.position.set((i ? 0.34 : -0.34) + st.look.x * 0.085, CY + 0.14 + st.look.y * 0.065, FRONT)
-      open.current[i]!.visible = !isDead && !happyShut
-      open.current[i]!.scale.set(p.eye, p.eye * lid, 1)
-      shut.current[i]!.visible = !isDead && happyShut
+      const hearts = !isDead && emote === 'love'
+      const closed = !isDead && !hearts && (happyShut || emote === 'joy' || emote === 'sleepy' || (emote === 'wink' && i === 1))
+      const wide = emote === 'wow' ? 1.25 : 1
+      open.current[i]!.visible = !isDead && !closed && !hearts
+      open.current[i]!.scale.set(p.eye * wide, p.eye * wide * lid, 1)
+      shut.current[i]!.visible = closed
+      shut.current[i]!.scale.y = emote === 'sleepy' && !happyShut ? -0.6 : 1
+      love.current[i]!.visible = hearts
+      love.current[i]!.scale.setScalar(0.17 * (1 + Math.sin(t * 7) * 0.08 * motion))
       dead.current[i]!.visible = isDead
+
+      // worried brows, tilted up in the middle, and tears when it is really bad
+      const brow = brows.current[i]!
+      brow.visible = mood === 'worried' || mood === 'dying' || emote === 'hungry'
+      brow.position.set(eye.position.x, eye.position.y + 0.3, FRONT + 0.01)
+      brow.rotation.z = i ? -0.35 : 0.35
+      const tear = tears.current[i]!
+      const fall = (t * 0.9 + i * 0.5) % 1
+      tear.visible = mood === 'dying' && !fed
+      tear.position.set(eye.position.x + (i ? 0.1 : -0.1), eye.position.y - 0.18 - fall * 0.35, FRONT + 0.02)
+      tear.scale.setScalar(0.75 * Math.sin(fall * Math.PI) ** 0.4)
     })
 
     // mouth: a curve that bends from frown to smile, or a round "aaah"
-    const gapeSize = isDead ? 0 : mouthSoon.current || (fed && ate < 0.2) ? 1 : gig ? 0.55 : mood === 'dying' ? 0.3 : 0
+    const gapeSize = isDead ? 0 : mouthSoon.current || (fed && ate < 0.2) ? 1 : gig || emote === 'joy' ? 0.6 : emote === 'wow' ? 0.4 : mood === 'dying' ? 0.3 : 0
     const g = THREE.MathUtils.damp(gape.current.scale.x, gapeSize, 18, dt)
     gape.current.scale.setScalar(g)
     gape.current.visible = g > 0.05
     smile.current.visible = g <= 0.05
+    // a cat "w" mouth when he is being cute, otherwise the plain curve
+    const cat = emote === 'smile' || emote === 'wink' || emote === 'love'
     setPoints(smile.current, 12, (u) => {
-      const x = (u - 0.5) * 0.3
+      const x = (u - 0.5) * (cat ? 0.34 : 0.3)
+      if (cat && !fed) return [x, -Math.abs(Math.sin(u * Math.PI * 2)) * 0.07 * Math.max(0, p.smile), 0]
       return [x, (x * x * 4 - 0.045) * p.smile * 0.9 + (fed ? Math.sin(x * 40 + t * 30) * 0.012 : 0), 0]
     })
+    tongue.current.visible = emote === 'silly' && g <= 0.05 && !fed
 
     // bendy antenna: a springy tip, pulled toward the droop angle
     const sway = Math.sin(t * 2.1) * 0.08 * (1 - tip)
@@ -261,6 +288,7 @@ export function Bob({ mood, level, gulpAt, mouthSoon }: { level: number; mood: M
   const tickle = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation()
     s.current.giggle = e.eventObject.userData.clock.elapsedTime
+    feedBus.dispatchEvent(new Event('poke'))
   }
   const clock = useThree((st) => st.clock)
 
@@ -321,13 +349,39 @@ export function Bob({ mood, level, gulpAt, mouthSoon }: { level: number; mood: M
                     <group ref={(g) => { shut.current[i] = g }} visible={false}>
                       <Line points={ellipse(0.14, 0.12, 0, Math.PI, 16)} color={INK} lineWidth={4} />
                     </group>
+                    <group ref={(g) => { love.current[i] = g }} visible={false}>
+                      <mesh>
+                        <shapeGeometry args={[heartShape]} />
+                        <meshBasicMaterial color="#8A63FF" />
+                      </mesh>
+                      <mesh position={[-0.38, 0.28, 0.02]}>
+                        <circleGeometry args={[0.18, 12]} />
+                        <meshBasicMaterial color="#fff" />
+                      </mesh>
+                    </group>
                     <group ref={(g) => { dead.current[i] = g }} visible={false}>
                       <Line points={[[-0.12, -0.12, 0], [0.12, 0.12, 0]]} color={INK} lineWidth={4} />
                       <Line points={[[-0.12, 0.12, 0], [0.12, -0.12, 0]]} color={INK} lineWidth={4} />
                     </group>
                   </group>
                 ))}
+                {[0, 1].map((i) => (
+                  <group key={i}>
+                    <group ref={(g) => { brows.current[i] = g }} visible={false}>
+                      <Line points={[[-0.11, 0, 0], [0.11, 0, 0]]} color={INK} lineWidth={4} />
+                    </group>
+                    <group ref={(g) => { tears.current[i] = g }} visible={false}>
+                      <Drop />
+                    </group>
+                  </group>
+                ))}
                 <group position={MOUTH}>
+                  <group ref={tongue} visible={false}>
+                    <mesh position={[0.04, -0.085, 0.002]} scale={[0.07, 0.085, 1]}>
+                      <circleGeometry args={[1, 24]} />
+                      <meshBasicMaterial color="#FF9B7A" />
+                    </mesh>
+                  </group>
                   <Line ref={smile} points={ellipse(0.15, 0.05, Math.PI, Math.PI * 2, 12)} color={INK} lineWidth={3.5} />
                   <group ref={gape} scale={0}>
                     <mesh scale={[0.2, 0.17, 1]}>
@@ -336,14 +390,14 @@ export function Bob({ mood, level, gulpAt, mouthSoon }: { level: number; mood: M
                     </mesh>
                     <mesh position={[0, -0.08, 0.003]} scale={[0.12, 0.065, 1]}>
                       <circleGeometry args={[1, 24]} />
-                      <meshBasicMaterial color="#E0487F" />
+                      <meshBasicMaterial color="#FF8A6B" />
                     </mesh>
                   </group>
                 </group>
-                {mood !== 'dead' && [-0.57, 0.57].map((x) => (
-                  <mesh key={x} position={[x, CY - 0.13, FRONT]} scale={[0.11, 0.065, 1]}>
+                {mood !== 'dead' && [-0.6, 0.6].map((x) => (
+                  <mesh key={x} position={[x, CY - 0.13, FRONT]} scale={[0.15, 0.09, 1]}>
                     <circleGeometry args={[1, 24]} />
-                    <meshBasicMaterial color="#F3A6C1" />
+                    <meshBasicMaterial color="#FFC2A1" />
                   </mesh>
                 ))}
 
