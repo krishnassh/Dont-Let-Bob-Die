@@ -58,7 +58,7 @@ const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').rep
 export async function page(url: URL, assets: Fetcher, db: D1Database, state: () => Promise<State>) {
   let key = 'home'
   let title = "Don't let Bob die."
-  let description = 'One tiny creature, shared by the whole planet. Feed him or he is gone forever.'
+  let description = 'One tiny creature, shared by the whole planet. Feed him before the robot has to.'
   const now = await state()
   if (now.diedAt) {
     key = 'memory'

@@ -59,10 +59,12 @@ main.dying .timer { color: #c0245f; }
 /* leaderboard: under the first screen on phones, down the right side on wide screens */
 .board { max-width: 480px; margin: 0 auto; padding: 32px 20px 0; font-size: 15px; line-height: 1.5; }
 .board h2 { margin: 0 0 8px; font-size: 20px; }
-@media (min-width: 900px) {
-  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: center; }
-  header { margin-right: -320px; } /* span both columns */
-  .board { width: auto; margin: 0 24px 0 0; padding: 18px 18px 10px; border: 2px solid #4f1fe8; border-radius: 16px; }
+@media (min-width: 1100px) {
+  /* equal side columns keep Bob on the same centre line as the stats below */
+  .layout { display: grid; grid-template-columns: 344px minmax(0, 1fr) 344px; align-items: center; }
+  .first { grid-column: 2; }
+  header { margin: 0 -344px; } /* span all columns */
+  .board { grid-column: 3; width: auto; margin: 0 24px 0 0; padding: 18px 18px 10px; border: 2px solid #4f1fe8; border-radius: 16px; }
 }
 
 .stats ul { padding-left: 20px; }

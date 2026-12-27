@@ -41,8 +41,13 @@ export class Bob extends DurableObject<Cloudflare.Env> {
         const deadline = now + maxSeconds(0) * 1000
         this.sql.exec('INSERT INTO meta VALUES (1, ?, ?, NULL, 0, NULL)', now, deadline)
       }
+      const { deadline, died_at, total_feeds } = this.meta()
+      if (died_at !== null) return
+      // a deadline left over from a longer timer is cut to the current one (never pushed later)
+      const capped = Math.min(deadline, Date.now() + Math.round(maxSeconds(total_feeds) * 1000))
+      if (capped !== deadline) this.sql.exec('UPDATE meta SET deadline = ?', capped)
       // also moves an alarm that was set by an older version
-      if (this.meta().died_at === null) await this.schedule()
+      await this.schedule()
     })
   }
 

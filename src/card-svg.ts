@@ -54,7 +54,7 @@ function words(card: Card) {
   const big = (text: string, y = 265, size = text.length > 9 ? 96 : 128) =>
     `<text x="66" y="${y}" font-size="${size}" letter-spacing="-4" style="fill:${p.line}">${text}</text>`
   const line = (text: string, y: number, size = 54) => `<text x="70" y="${y}" font-size="${size}">${text}</text>`
-  if (card.kind === 'home') return line("Don't let", 190, 110) + big('Bob die.', 310, 110) + line('One Bob. The whole planet.', 420, 40) + line('Feed him or he is gone.', 475, 40)
+  if (card.kind === 'home') return line("Don't let", 190, 110) + big('Bob die.', 310, 110) + line('One Bob. The whole planet.', 420, 40) + line('Feed him. Keep him going.', 475, 40)
   if (card.kind === 'memory') return line('Bob is gone.', 190, 90) + big(`${num(card.days)} day${card.days === 1 ? '' : 's'}`, 325) + line(`${num(card.totalFeeds)} snacks eaten.`, 420, 40)
   const flag = card.flag && `<image x="70" y="398" width="60" height="45" href="${card.flag}"/>`
   return line('I saved Bob with', 120) + big(span(card.saveMs)) + line('left.', 335) + flag +
