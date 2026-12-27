@@ -3,6 +3,8 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react'
 import * as THREE from 'three'
 import { Bob, MOUTH } from './Bob'
+import { Decor } from './Decor'
+import type { Emote } from './emotes'
 import { FACE_CAMERA, IsoBox, LINE, Node, PALETTE } from './iso'
 import { calm, feedBus, type Mood } from './mood'
 
@@ -134,7 +136,7 @@ function Cookie() {
 }
 
 const CONFETTI = 24
-const colours = ['#4F1FE8', '#6CC5EE', '#6CCB78', '#E8B84A', '#E0487F', '#F05A28']
+const colours = ['#4F1FE8', '#6CC5EE', '#6CCB78', '#E8B84A', '#B7A0FF', '#F05A28']
 function Confetti({ gulpAt }: { gulpAt: React.RefObject<number> }) {
   const bits = useRef<(THREE.Mesh | null)[]>([])
   useFrame(() => {
@@ -204,7 +206,7 @@ function Flowers({ count }: { count: number }) {
   )
 }
 
-function World({ mood, level, flowers }: { mood: Mood; level: number; flowers: number }) {
+function World({ mood, emote, level, flowers }: { mood: Mood; emote: Emote; level: number; flowers: number }) {
   const gulpAt = useRef(-99)
   const mouthSoon = useRef(false)
   const zoom = useThree((s) => s.camera.zoom)
@@ -212,9 +214,10 @@ function World({ mood, level, flowers }: { mood: Mood; level: number; flowers: n
     // remount when zoom changes so pixel-sized nodes and outlines stay correct after a resize
     <group key={Math.round(zoom)}>
       <IsoBox size={[3.4, 0.16, 3.4]} position={[0, -0.32, 0]} tone={PALETTE.purple} />
-      <IsoBox size={[2.8, 0.24, 2.8]} position={[0, -0.12, 0]} tone={PALETTE.purple} nodes />
+      <IsoBox size={[2.8, 0.24, 2.8]} position={[0, -0.12, 0]} tone={PALETTE.green} nodes />
       <Cable />
-      <Bob level={level} mood={mood} gulpAt={gulpAt} mouthSoon={mouthSoon} />
+      <Decor mood={mood} emote={emote} ground={0} />
+      <Bob level={level} mood={mood} emote={emote} gulpAt={gulpAt} mouthSoon={mouthSoon} />
       <Snacks gulpAt={gulpAt} mouthSoon={mouthSoon} mood={mood} />
       <Confetti gulpAt={gulpAt} />
       {mood === 'dead' && <Flowers count={flowers} />}
@@ -222,14 +225,14 @@ function World({ mood, level, flowers }: { mood: Mood; level: number; flowers: n
   )
 }
 
-export default function Scene({ mood, level, flowers, fallback }: { mood: Mood; level: number; flowers: number; fallback: React.ReactNode }) {
+export default function Scene({ mood, emote, level, flowers, fallback }: { mood: Mood; emote: Emote; level: number; flowers: number; fallback: React.ReactNode }) {
   const [ready, setReady] = useState(false)
   useEffect(() => { document.fonts.load('800 96px Inter').finally(() => setReady(true)) }, [])
   if (!ready) return null
   return (
     <Canvas orthographic flat dpr={[1, 2]} fallback={fallback} aria-label={`Bob is ${mood}`} role="img">
       <IsoCamera />
-      <World mood={mood} level={level} flowers={flowers} />
+      <World mood={mood} emote={emote} level={level} flowers={flowers} />
     </Canvas>
   )
 }

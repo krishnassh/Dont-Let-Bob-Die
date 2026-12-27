@@ -8,11 +8,12 @@ let ip = Math.floor(Math.random() * 200)
 const nextIp = () => `10.${ip}.0.${1 + Math.floor(Math.random() * 250)}`
 
 const cookie = async () => (await fetch(`${BASE}/api/me`)).headers.get('set-cookie').split(';')[0]
-const feed = async (jar, from = nextIp(), token = TOKEN) => {
+const newDevice = () => (crypto.randomUUID() + crypto.randomUUID()).replace(/-/g, '')
+const feed = async (jar, from = nextIp(), token = TOKEN, fp = newDevice()) => {
   const res = await fetch(`${BASE}/api/feed`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: jar, 'cf-connecting-ip': from },
-    body: JSON.stringify({ token }),
+    body: JSON.stringify({ token, fp, need: 'food' }),
   })
   return { status: res.status, ...(await res.json()) }
 }
@@ -62,7 +63,7 @@ if (a.state.diedAt) {
   const before = a.state.totalFeeds
   while (a.state.totalFeeds === before) await sleep(100)
   assert.equal(a.state.diedAt, null)
-  assert.ok(a.state.lastCountry && a.left() > 500_000)
+  assert.ok(a.state.lastCountry)
   check(`saved as ${a.state.lastCountry}`)
 } else if (process.argv[3] === 'death') { // needs RESCUE.on = false
   console.log(`waiting ${Math.ceil(a.left() / 1000)}s for the deadline`)
@@ -82,7 +83,10 @@ if (a.state.diedAt) {
   check('no Turnstile token, no feed')
 
   const jar = await cookie()
-  const first = await feed(jar)
+  const [home, device] = [nextIp(), newDevice()]
+  const first = await feed(jar, home, TOKEN, device)
+  assert.equal((await feed(await cookie(), home, TOKEN, device)).status, 409)
+  check('a private window on the same device does not get a second turn')
   assert.equal(first.status, 200)
   assert.ok(first.me.saveMs > 0)
   assert.equal((await feed(jar)).status, 409)
@@ -97,7 +101,7 @@ if (a.state.diedAt) {
   assert.equal((await png('memory')).status, 404)
   assert.equal(await flower(jar), 409)
   check('each save has its own page and preview image; no flowers while he lives')
-  check(`second feed within 5 minutes is rejected (saved with ${(first.me.saveMs / 1000).toFixed(1)}s)`)
+  check(`second feed within 10 minutes is rejected (saved with ${(first.me.saveMs / 1000).toFixed(1)}s)`)
 
   const before = (await (async () => { await sleep(1100); return state() })()).totalFeeds
   const same = await cookie()

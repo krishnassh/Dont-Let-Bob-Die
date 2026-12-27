@@ -14,7 +14,7 @@ export const rescueLead = (totalFeeds: number, random = Math.random()) =>
   Math.min(RESCUE.minMs + random * (RESCUE.maxMs - RESCUE.minMs), maxSeconds(totalFeeds) * 500)
 
 /** One person can feed him once in this long. */
-export const FEED_EVERY_MS = 5 * 60_000
+export const FEED_EVERY_MS = 10 * 60_000
 
 export const LIMITS = {
   /** high on purpose: mobile networks put many people behind one address */
