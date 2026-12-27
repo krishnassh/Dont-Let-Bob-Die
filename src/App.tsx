@@ -69,7 +69,8 @@ function Funeral({ game }: { game: Game }) {
         {num(state?.totalFeeds ?? 0)} {state?.totalFeeds === 1 ? 'feed' : 'feeds'}.{' '}
         {state?.lastCountry ? <>Last snack from <Flag code={state.lastCountry} /> {countryName(state.lastCountry)}.</> : 'Nobody fed him.'}
       </p>
-      <button className="feed" onClick={() => void game.leaveFlower()} disabled={game.flowered}>
+      <button className="feed" onClick={() => void game.leaveFlower()} disabled={game.flowered || game.flowering} aria-busy={game.flowering}>
+        {game.flowering && <span className="spinner small" />}
         {game.flowered ? 'FLOWER LEFT' : 'LEAVE A FLOWER'}
       </button>
       <button className="memory" onClick={share}>Share his memory</button>
@@ -116,9 +117,9 @@ function Needs({ game }: { game: Game }) {
   return (
     <div className="needs">
       {leftOf(game).map((n) => (
-        <button key={n.id} className={n.pct < 30 ? 'low' : ''} disabled={!game.state || game.feeding} onClick={() => { sound.unlock(); sound.care[n.id](); void game.feed(n.id) }}>
-          <Icon name={n.id} size={38} />
-          {n.label}
+        <button key={n.id} className={n.pct < 30 ? 'low' : ''} disabled={!game.state || !!game.feeding} aria-busy={game.feeding === n.id} onClick={() => { sound.unlock(); sound.care[n.id](); void game.feed(n.id) }}>
+          {game.feeding === n.id ? <span className="spinner" /> : <Icon name={n.id} size={38} />}
+          {game.feeding === n.id ? 'Sending…' : n.label}
           <progress max={100} value={n.pct} aria-label={`${n.label} left`} />
         </button>
       ))}
@@ -259,6 +260,7 @@ export default function App() {
           ) : (
             <>
               {!me && <Needs game={game} />}
+              {game.feeding && <p className="note" role="status">On the way to Bob, hang on…</p>}
               {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
               {me ? (
                 <Saved me={me} now={now} />

@@ -20,9 +20,10 @@ export function useGame() {
   const [me, setMe] = useState<Save | null>(null)
   const [now, setNow] = useState(Date.now)
   const [preview, setPct] = useState<number | null>(null) // dev panel only: changes the picture, never the game
-  const [feeding, setFeeding] = useState(false)
+  const [feeding, setFeeding] = useState<Need | null>(null) // the turn being sent
   const [problem, setProblem] = useState('')
   const [flowered, setFlowered] = useState(false)
+  const [flowering, setFlowering] = useState(false)
   const offset = useRef(0) // server clock minus browser clock
   const latest = useRef<State | null>(null)
   const myFeedInFlight = useRef(false)
@@ -113,7 +114,7 @@ export function useGame() {
   }, [])
 
   const feed = useCallback(async (need: Need) => {
-    setFeeding(true)
+    setFeeding(need)
     setProblem('')
     try {
       const token = await turnstileToken()
@@ -134,12 +135,14 @@ export function useGame() {
       setProblem(PROBLEMS.broken)
     } finally {
       myFeedInFlight.current = false
-      setFeeding(false)
+      setFeeding(null)
     }
   }, [apply])
 
   const leaveFlower = useCallback(async () => {
+    setFlowering(true)
     const reply = await fetch('/api/flower', { method: 'POST' }).catch(() => null)
+    setFlowering(false)
     if (reply?.ok) setFlowered(true)
   }, [])
 
@@ -149,5 +152,5 @@ export function useGame() {
   // only the server can say he is dead; at 0.0 we wait for its word
   const mood = preview !== null ? moodFor(preview) : state?.diedAt ? 'dead' : moodFor(Math.max(pct, 0.1))
 
-  return { state, left: preview !== null ? (maxMs * preview) / 100 : left, maxMs, pct, mood, now: now + offset.current, me: me && now + offset.current - me.at < FEED_EVERY_MS ? me : null, feed, feeding, problem, flowered, leaveFlower, setPct }
+  return { state, left: preview !== null ? (maxMs * preview) / 100 : left, maxMs, pct, mood, now: now + offset.current, me: me && now + offset.current - me.at < FEED_EVERY_MS ? me : null, feed, feeding, problem, flowered, flowering, leaveFlower, setPct }
 }
