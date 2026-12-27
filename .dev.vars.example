@@ -1,0 +1,3 @@
+# copy to .dev.vars for local runs. This Turnstile value is Cloudflare's public test secret.
+COOKIE_SECRET=change-me-to-a-long-random-string
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA

@@ -1,3 +1,40 @@
-# Dont-Let-Bob-Die
+# Don't Let Bob Die
 
-Don't Let Bob Die
+One shared creature. Anyone can feed him once a day. If the timer hits zero, he is gone for good.
+
+Live: https://feedbob.enterprised.dev
+
+## Run it
+
+Needs Node 22.18 or later.
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars
+npm run dev
+```
+
+This gives you your own local Bob. In development there is a panel to preview his moods, and `?feeds=300` previews a level.
+
+## Check your change
+
+```sh
+npm run build
+npm test
+npm run test:live   # server rules, with `npm run dev` running
+```
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `src/` | The page and the 3D scene. `Bob.tsx` draws Bob, `config.ts` holds the game rules, `levels.ts` his levels |
+| `worker/` | The server. `bob.ts` is the Durable Object that owns the timer |
+| `test/` | Rule tests |
+| `cloudflare.config.ts` | Hosting |
+
+## Contribute
+
+Work on a branch and open a pull request into `main`.
+
+Merging does not deploy. `npm run deploy` publishes the **live** Bob and needs access to the Cloudflare account.

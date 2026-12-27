@@ -1,0 +1,219 @@
+import { Component, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Badge } from './badge'
+import { GAME } from './config'
+import { LEVELS, levelFor } from './levels'
+import { countryName, Flag } from './flags'
+import { useParams } from 'react-router'
+import { clock, msToNextUtcDay, span } from './format'
+import { useGame } from './game'
+import { feedBus } from './mood'
+import { nom } from './sound'
+import type { State } from './types'
+
+const Scene = memo(lazy(() => import('./Scene')))
+// Vite replaces DEV with false in production, so the panel and its import are removed from the build.
+const DevPanel = import.meta.env.DEV ? lazy(() => import('./DevPanel')) : null
+
+const still = <img className="still" src="/bob.svg" alt="Bob" />
+const num = (n: number) => n.toLocaleString('en')
+
+class Fallback extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError = () => ({ failed: true })
+  render() {
+    return this.state.failed ? still : this.props.children
+  }
+}
+
+type Game = ReturnType<typeof useGame>
+
+function Saved({ me, now }: { me: NonNullable<Game['me']>; now: number }) {
+  const text = `I saved Bob with ${span(me.saveMs)} left. Don't let him die.`
+  const link = `${location.origin}/s/${me.id}`
+  const tweet = `https://x.com/intent/tweet?${new URLSearchParams({ text, url: link })}`
+  // made up front, so the buttons can act inside the click (Safari requires that for share and clipboard)
+  const [image, setImage] = useState<File>()
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    import('./card').then((card) => card.makeCard(me))
+      .then((png) => setImage(new File([png], 'i-saved-bob.png', { type: 'image/png' })))
+      .catch((e) => console.error('share card failed', e))
+  }, [me])
+  const url = useMemo(() => image && URL.createObjectURL(image), [image])
+  useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
+  // the phone's own share sheet, with the picture when it can take one
+  const share = () => {
+    const files = image && navigator.canShare?.({ files: [image] }) ? [image] : undefined
+    void navigator.share({ files, text, url: link }).catch(() => {})
+  }
+  return (
+    <div className="saved" role="status">
+      <p className="big">You saved Bob with {span(me.saveMs)} left</p>
+      <p>Feed #{num(me.number)} · <Flag code={me.code} /> {countryName(me.code)}</p>
+      <a className="share" href={tweet} target="_blank" rel="noopener noreferrer">Share on X</a>
+      <div className="row">
+        {url && <a href={url} download="i-saved-bob.png">Download image</a>}
+        {'share' in navigator && <button onClick={share}>Share</button>}
+        <button onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}>{copied ? 'Copied!' : 'Copy link'}</button>
+      </div>
+      <p className="note">Feed him again in <span className="num">{clock(msToNextUtcDay(now))}</span></p>
+    </div>
+  )
+}
+
+const when = (ms: number) => new Date(ms).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
+
+function Funeral({ game }: { game: Game }) {
+  const { state } = game
+  const memory = `${location.origin}/memory`
+  const text = `Bob is gone. He ate ${num(state?.totalFeeds ?? 0)} snacks.`
+  const share = () => {
+    if ('share' in navigator) void navigator.share({ text, url: memory }).catch(() => {})
+    else open(`https://x.com/intent/tweet?${new URLSearchParams({ text, url: memory })}`, '_blank', 'noopener')
+  }
+  return (
+    <div className="funeral">
+      <p>
+        {num(state?.totalFeeds ?? 0)} {state?.totalFeeds === 1 ? 'feed' : 'feeds'}.{' '}
+        {state?.lastCountry ? <>Last snack from <Flag code={state.lastCountry} /> {countryName(state.lastCountry)}.</> : 'Nobody fed him.'}
+      </p>
+      <button className="feed" onClick={() => void game.leaveFlower()} disabled={game.flowered}>
+        {game.flowered ? 'FLOWER LEFT' : 'LEAVE A FLOWER'}
+      </button>
+      <button className="memory" onClick={share}>Share his memory</button>
+      <p className="note">{num(state?.flowers ?? 0)} {state?.flowers === 1 ? 'flower' : 'flowers'} on his grave.</p>
+    </div>
+  )
+}
+
+/** Shown on a shared link: what the friend who sent it did. */
+function Friend() {
+  const { id } = useParams()
+  const [save, setSave] = useState<{ saveMs: number; code: string }>()
+  useEffect(() => {
+    if (id) void fetch(`/api/save/${id}`).then((r) => (r.ok ? r.json() : undefined)).then(setSave).catch(() => {})
+  }, [id])
+  if (!save) return null
+  return <p className="friend"><Flag code={save.code} /> A friend saved him with {span(save.saveMs)} left. Your turn.</p>
+}
+
+function Leaderboard({ countries, dead }: { countries: State['countries']; dead: boolean }) {
+  return (
+    <aside className="board">
+      <h2>{dead ? "Bob's best friends" : 'Who feeds Bob'}</h2>
+      {countries.length === 0 && <p>No feeds yet. Be the first.</p>}
+      <ol className="rows">
+        {countries.slice(0, dead ? 5 : 10).map((c, i) => (
+          <li key={c.code}><span className="rank">{i + 1}</span><Flag code={c.code} /> {countryName(c.code)}<b>{num(c.feeds)}</b></li>
+        ))}
+      </ol>
+    </aside>
+  )
+}
+
+function Stats({ game }: { game: Game }) {
+  const { state } = game
+  const days = state ? Math.floor(((state.diedAt ?? game.now) - state.bornAt) / 86_400_000) : 0
+  return (
+    <section className="stats">
+      <dl className="totals">
+        <div><dt>Total feeds</dt><dd>{num(state?.totalFeeds ?? 0)}</dd></div>
+        <div><dt>Days alive</dt><dd>{days}</dd></div>
+      </dl>
+      <h2>Closest calls</h2>
+      {!state?.closest.length && <p>No close calls yet.</p>}
+      <ol className="rows">
+        {state?.closest.map((c, i) => (
+          <li key={i}><Flag code={c.code} /> {countryName(c.code)}<b>{span(c.saveMs)}</b></li>
+        ))}
+      </ol>
+      <h2>How it works</h2>
+      <ul>
+        <li>There is only one Bob. The whole planet shares him.</li>
+        <li>Feed him and the timer starts again. You get one feed per day (UTC).</li>
+        <li>
+          The more Bob eats, the faster he gets hungry. The timer starts at {GAME.baseSeconds / 60} minutes and halves every{' '}
+          {num(GAME.halfLifeFeeds)} feeds, down to {GAME.minSeconds} seconds. Right now it is <b>{clock(game.maxMs)}</b>.
+        </li>
+        <li>Bob levels up as people feed him: {LEVELS.slice(1).map((l) => `${l.name} at ${num(l.at)} feeds`).join(', ')}.</li>
+        <li>If the timer hits zero, Bob is gone. No second chance.</li>
+      </ul>
+      <footer>
+        <p>Bob has no official coin.</p>
+        <Badge />
+      </footer>
+    </section>
+  )
+}
+
+export default function App() {
+  const game = useGame()
+  const { state, left, me, now, mood } = game
+  const dead = mood === 'dead'
+  // ?feeds=300 previews a level, in development only
+  const preview = import.meta.env.DEV ? new URLSearchParams(location.search).get('feeds') : null
+  const feeds = preview ? Number(preview) : (state?.totalFeeds ?? 0)
+  const level = levelFor(feeds)
+  const next = LEVELS[level + 1]
+  const [sound, setSound] = useState(false)
+
+  useEffect(() => {
+    if (!sound) return
+    const play = () => nom(1.35) // when the snack reaches his mouth
+    feedBus.addEventListener('feed', play)
+    return () => feedBus.removeEventListener('feed', play)
+  }, [sound])
+
+  return (
+    <main className={mood}>
+      <div className="layout">
+        <div className="first">
+          <header>
+            <span className="mark"><img src="/bob.svg" alt="" width={24} height={24} />Don't Let Bob Die</span>
+            <span className="viewers"><i />{state ? num(state.viewers) : '–'}<span className="sr"> people </span> watching</span>
+            <button className="sound" aria-pressed={sound} onClick={() => { if (!sound) nom(); setSound(!sound) }}>
+              Sound {sound ? 'on' : 'off'}
+            </button>
+          </header>
+          <h1>{dead ? 'Bob is gone.' : "Don't let Bob die."}</h1>
+          {dead && state ? (
+          <p className="life">Born {when(state.bornAt)}<br />Died {when(state.diedAt ?? now)}</p>
+        ) : (
+          <p className="timer num" role="timer" aria-label="Time left to feed Bob">{left === null ? '–:––' : clock(left)}</p>
+        )}
+        {!dead && <Friend />}
+          {!dead && state && (
+            <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${num(next.at - feeds)} ${next.at - feeds === 1 ? 'feed' : 'feeds'} to ${next.name}` : ''}</p>
+          )}
+          <div className="stage">
+            <Fallback>
+              <Suspense fallback={still}>
+                <Scene mood={mood} level={level} flowers={state?.flowers ?? 0} fallback={still} />
+              </Suspense>
+            </Fallback>
+          </div>
+          {dead ? (
+          <Funeral game={game} />
+        ) : me ? (
+            <Saved me={me} now={now} />
+          ) : (
+            <>
+              <button className="feed" onClick={() => void game.feed()} disabled={!state || game.feeding}>
+              {!state ? 'WAKING BOB…' : game.feeding ? 'FEEDING…' : 'FEED BOB'}
+            </button>
+            {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
+              <p className="note">One feed per person per day. If the timer hits zero, he's gone forever.</p>
+            </>
+          )}
+        </div>
+        <Leaderboard countries={state?.countries ?? []} dead={dead} />
+      </div>
+      <Stats game={game} />
+      {DevPanel && (
+        <Suspense>
+          <DevPanel pct={game.pct} mood={mood} setPct={game.setPct} />
+        </Suspense>
+      )}
+    </main>
+  )
+}
