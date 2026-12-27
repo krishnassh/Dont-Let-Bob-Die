@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { BOT, botLead, canFeed, FEED_EVERY_MS, LIMITS, maxSeconds, utcDay } from '../src/config'
+import { canFeed, FEED_EVERY_MS, LIMITS, maxSeconds, RESCUE, RESCUERS, rescueLead, utcDay } from '../src/config'
 import type { FeedReply, Save, ServerMessage, State } from '../src/types'
 
 // D1 history only; nothing here identifies a person.
@@ -32,7 +32,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
         CREATE TABLE IF NOT EXISTS closest (code TEXT, save_ms INTEGER);
         CREATE TABLE IF NOT EXISTS recent (visitor TEXT PRIMARY KEY, at INTEGER, save TEXT);
         DROP TABLE IF EXISTS feeders;
-        CREATE TABLE IF NOT EXISTS bot (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER, save_ms INTEGER);
+        DROP TABLE IF EXISTS bot;
         CREATE TABLE IF NOT EXISTS flowers (visitor TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS ips (hash TEXT, day TEXT, feeds INTEGER, PRIMARY KEY (hash, day));
       `)
@@ -66,21 +66,24 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     return true
   }
 
-  /** The next time something has to happen: the bot steps in, or without it, he dies. */
+  /** The next time something has to happen: the server feeds him, or with rescues off, he dies. */
   private schedule() {
     const { deadline, total_feeds } = this.meta()
-    return this.ctx.storage.setAlarm(deadline - (BOT.on ? botLead(total_feeds) : 0))
+    return this.ctx.storage.setAlarm(deadline - (RESCUE.on ? rescueLead(total_feeds) : 0))
   }
 
   async alarm() {
-    // too late is too late, even for the bot
+    // too late is too late, even for a rescue
     if (this.checkDeath()) return
     const { deadline, total_feeds } = this.meta()
     const now = Date.now()
-    if (BOT.on && deadline - now <= botLead(total_feeds)) {
+    if (RESCUE.on && deadline - now <= rescueLead(total_feeds, 1)) {
+      const code = RESCUERS[Math.floor(Math.random() * RESCUERS.length)]
+      const number = total_feeds + 1
+      // counts as a feed and for the country, but not as a closest call or a shareable save
       this.ctx.storage.transactionSync(() => {
-        this.sql.exec('UPDATE meta SET deadline = ?', now + Math.round(maxSeconds(total_feeds) * 1000))
-        this.sql.exec('INSERT OR REPLACE INTO bot VALUES (1, ?, ?)', now, deadline - now)
+        this.sql.exec('UPDATE meta SET deadline = ?, total_feeds = ?, last_country = ?', now + Math.round(maxSeconds(number) * 1000), number, code)
+        this.sql.exec('INSERT INTO countries VALUES (?, 1) ON CONFLICT (code) DO UPDATE SET feeds = feeds + 1', code)
       })
       this.broadcast()
     }
@@ -107,7 +110,6 @@ export class Bob extends DurableObject<Cloudflare.Env> {
       lastCountry: m.last_country,
       viewers: this.sockets().length,
       flowers: this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM flowers').one().n,
-      bot: this.sql.exec<{ at: number; saveMs: number }>('SELECT at, save_ms AS saveMs FROM bot').toArray()[0] ?? null,
       countries: this.sql.exec<{ code: string; feeds: number }>('SELECT code, feeds FROM countries ORDER BY feeds DESC, code LIMIT 10').toArray(),
       closest: this.sql.exec<{ code: string; saveMs: number }>('SELECT code, save_ms AS saveMs FROM closest ORDER BY save_ms LIMIT 5').toArray(),
     }
@@ -165,7 +167,6 @@ export class Bob extends DurableObject<Cloudflare.Env> {
 
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('UPDATE meta SET deadline = ?, total_feeds = ?, last_country = ?', deadline, number, code)
-      this.sql.exec('DELETE FROM bot')
       this.sql.exec('INSERT OR REPLACE INTO recent VALUES (?, ?, ?)', visitor, now, JSON.stringify(me))
       this.sql.exec('INSERT INTO ips VALUES (?, ?, 1) ON CONFLICT (hash, day) DO UPDATE SET feeds = feeds + 1', ipHash, period)
       this.sql.exec('INSERT INTO countries VALUES (?, 1) ON CONFLICT (code) DO UPDATE SET feeds = feeds + 1', code)

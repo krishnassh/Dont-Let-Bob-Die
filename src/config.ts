@@ -4,14 +4,14 @@ export const GAME = { baseSeconds: 600, minSeconds: 3, halfLifeFeeds: 5000 }
 export const maxSeconds = (totalFeeds: number) =>
   Math.max(GAME.minSeconds, GAME.baseSeconds * 0.5 ** (totalFeeds / GAME.halfLifeFeeds))
 
-/**
- * Madagascar Bot: the server feeds Bob itself in the last seconds. The page always says it is a bot,
- * and it never counts as a feed, a country or a closest call. Turn it off and Bob can die again.
- */
-export const BOT = { on: true, lastMs: 10_000 }
+/** In the last seconds the server feeds Bob itself, as a random country. Turn it off and Bob can die again. */
+export const RESCUE = { on: true, minMs: 5_000, maxMs: 30_000 }
 
-/** How long before the deadline the bot steps in: at most half of a very short timer. */
-export const botLead = (totalFeeds: number) => Math.min(BOT.lastMs, maxSeconds(totalFeeds) * 500)
+export const RESCUERS = ['AR', 'AU', 'BD', 'BR', 'CA', 'CL', 'CO', 'DE', 'EG', 'ES', 'FI', 'FR', 'GB', 'GH', 'GR', 'ID', 'IE', 'IN', 'IS', 'IT', 'JP', 'KE', 'KR', 'MA', 'MN', 'MX', 'MY', 'NG', 'NL', 'NO', 'NP', 'NZ', 'PE', 'PH', 'PK', 'PL', 'PT', 'RO', 'SE', 'TH', 'TR', 'UA', 'US', 'UY', 'VN', 'ZA']
+
+/** How long before the deadline the server steps in: at most half of a very short timer. */
+export const rescueLead = (totalFeeds: number, random = Math.random()) =>
+  Math.min(RESCUE.minMs + random * (RESCUE.maxMs - RESCUE.minMs), maxSeconds(totalFeeds) * 500)
 
 /** One person can feed him once in this long. */
 export const FEED_EVERY_MS = 5 * 60_000
