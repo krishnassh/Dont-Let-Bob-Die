@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { canFeed, LIMITS, maxSeconds, utcDay } from '../src/config'
+import { canFeed, LIMITS, maxSeconds, RESCUE, rescueAt, RESCUERS, utcDay } from '../src/config'
 import type { FeedReply, Save, ServerMessage, State } from '../src/types'
 
 // D1 history only; nothing here identifies a person.
@@ -37,10 +37,16 @@ export class Bob extends DurableObject<Cloudflare.Env> {
       if (this.sql.exec('SELECT 1 FROM meta').toArray().length === 0) {
         // Bob is born on the first request this object ever gets
         const now = Date.now()
-        const deadline = now + maxSeconds(0) * 1000
-        this.sql.exec('INSERT INTO meta VALUES (1, ?, ?, NULL, 0, NULL)', now, deadline)
-        await ctx.storage.setAlarm(deadline)
+        this.sql.exec('INSERT INTO meta VALUES (1, ?, ?, NULL, 0, NULL)', now, now + maxSeconds(0) * 1000)
       }
+      const { deadline, died_at, total_feeds } = this.meta()
+      if (died_at !== null) return
+      // a deadline left over from a longer timer is cut to the current one
+      const capped = Math.min(deadline, Date.now() + Math.round(maxSeconds(total_feeds) * 1000))
+      if (capped !== deadline) this.sql.exec('UPDATE meta SET deadline = ?', capped)
+      // no alarm yet, or one set for the deadline itself: move it to the rescue
+      const alarm = await ctx.storage.getAlarm()
+      if (alarm === null || capped !== deadline || alarm >= capped) await this.scheduleRescue()
     })
   }
 
@@ -48,18 +54,41 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     return this.sql.exec<Meta>('SELECT born_at, deadline, died_at, total_feeds, last_country FROM meta').one()
   }
 
-  /** Marks him dead if the deadline has passed. Permanent: nothing ever clears died_at. */
+  private scheduleRescue() {
+    const { deadline, total_feeds } = this.meta()
+    return this.ctx.storage.setAlarm(rescueAt(deadline, maxSeconds(total_feeds) * 1000))
+  }
+
+  /** A stranger feeds him. It counts as a feed, but not as a closest call or a shareable save. */
+  private rescue() {
+    const { deadline, total_feeds } = this.meta()
+    const now = Date.now()
+    const code = RESCUERS[Math.floor(Math.random() * RESCUERS.length)]
+    const number = total_feeds + 1
+    // if the alarm ran late he is still saved, shown as the closest possible call
+    const saveMs = Math.max(0, deadline - now)
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec('UPDATE meta SET deadline = ?, total_feeds = ?, last_country = ?', now + Math.round(maxSeconds(number) * 1000), number, code)
+      this.sql.exec('INSERT INTO countries VALUES (?, 1) ON CONFLICT (code) DO UPDATE SET feeds = feeds + 1', code)
+      this.ctx.storage.kv.put('rescue', { code, saveMs })
+    })
+    void this.scheduleRescue()
+    this.broadcast()
+  }
+
+  /** Rescues him if the deadline has passed without the alarm. True only for a Bob who died before rescues existed. */
   private checkDeath() {
     const { deadline, died_at } = this.meta()
     if (died_at !== null) return true
-    if (canFeed(Date.now(), deadline)) return false
-    this.sql.exec('UPDATE meta SET died_at = deadline WHERE died_at IS NULL')
-    this.broadcast(true)
-    return true
+    if (!canFeed(Date.now(), deadline)) this.rescue()
+    return false
   }
 
   async alarm() {
-    if (!this.checkDeath()) await this.ctx.storage.setAlarm(this.meta().deadline)
+    if (this.checkDeath()) return
+    // an early or stale alarm just sets itself again
+    if (this.meta().deadline - Date.now() > RESCUE.maxSeconds * 1000) await this.scheduleRescue()
+    else this.rescue()
   }
 
   private sockets() {
@@ -80,6 +109,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
       diedAt: m.died_at,
       totalFeeds: m.total_feeds,
       lastCountry: m.last_country,
+      rescue: this.ctx.storage.kv.get<NonNullable<State['rescue']>>('rescue') ?? null,
       viewers: this.sockets().length,
       flowers: this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM flowers').one().n,
       countries: this.sql.exec<{ code: string; feeds: number }>('SELECT code, feeds FROM countries ORDER BY feeds DESC, code LIMIT 10').toArray(),
@@ -137,6 +167,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
 
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('UPDATE meta SET deadline = ?, total_feeds = ?, last_country = ?', deadline, number, code)
+      this.ctx.storage.kv.delete('rescue')
       this.sql.exec('INSERT INTO feeders VALUES (?, ?, ?)', visitor, day, JSON.stringify(me))
       this.sql.exec('INSERT INTO ips VALUES (?, ?, 1) ON CONFLICT (hash, day) DO UPDATE SET feeds = feeds + 1', ipHash, day)
       this.sql.exec('INSERT INTO countries VALUES (?, 1) ON CONFLICT (code) DO UPDATE SET feeds = feeds + 1', code)
@@ -146,7 +177,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
       this.sql.exec('DELETE FROM ips WHERE day < ?', day)
     })
     // the reply is not sent until these writes are on disk (Durable Object output gate)
-    await this.ctx.storage.setAlarm(deadline)
+    await this.scheduleRescue()
 
     // Waited for, so the save's share link works as soon as it is shown.
     // ponytail: if D1 is down the save still counts but its link has no preview; add a retry outbox if records matter.

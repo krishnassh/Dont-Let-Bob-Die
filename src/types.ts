@@ -8,6 +8,8 @@ export type State = {
   diedAt: number | null
   totalFeeds: number
   lastCountry: string | null
+  /** set while the last feed was an automatic rescue */
+  rescue: { code: string; saveMs: number } | null
   viewers: number
   flowers: number
   countries: { code: string; feeds: number }[]

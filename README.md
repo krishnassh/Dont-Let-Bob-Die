@@ -1,6 +1,6 @@
 # Don't Let Bob Die
 
-One shared creature. Anyone can feed him once a day. If the timer hits zero, he is gone for good.
+One shared creature. Anyone can feed him once a day. The timer is 10 minutes; if nobody feeds him, an automatic rescuer from a random country does, with 5 to 30 seconds left.
 
 Live: https://feedbob.enterprised.dev
 

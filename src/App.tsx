@@ -1,6 +1,6 @@
 import { Component, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Badge } from './badge'
-import { GAME } from './config'
+import { GAME, RESCUE } from './config'
 import { LEVELS, levelFor } from './levels'
 import { countryName, Flag } from './flags'
 import { useParams } from 'react-router'
@@ -136,7 +136,7 @@ function Stats({ game }: { game: Game }) {
           {num(GAME.halfLifeFeeds)} feeds, down to {GAME.minSeconds} seconds. Right now it is <b>{clock(game.maxMs)}</b>.
         </li>
         <li>Bob levels up as people feed him: {LEVELS.slice(1).map((l) => `${l.name} at ${num(l.at)} feeds`).join(', ')}.</li>
-        <li>If the timer hits zero, Bob is gone. No second chance.</li>
+        <li>If nobody feeds him, a stranger saves him with {RESCUE.minSeconds} to {RESCUE.maxSeconds} seconds left.</li>
       </ul>
       <footer>
         <p>Bob has no official coin.</p>
@@ -185,6 +185,9 @@ export default function App() {
           {!dead && state && (
             <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${num(next.at - feeds)} ${next.at - feeds === 1 ? 'feed' : 'feeds'} to ${next.name}` : ''}</p>
           )}
+          {!dead && state?.rescue && (
+            <p className="friend" role="status"><Flag code={state.rescue.code} /> Someone from {countryName(state.rescue.code)} saved him with {span(state.rescue.saveMs)} left.</p>
+          )}
           <div className="stage">
             <Fallback>
               <Suspense fallback={still}>
@@ -202,7 +205,7 @@ export default function App() {
               {!state ? 'WAKING BOB…' : game.feeding ? 'FEEDING…' : 'FEED BOB'}
             </button>
             {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
-              <p className="note">One feed per person per day. If the timer hits zero, he's gone forever.</p>
+              <p className="note">One feed per person per day. If nobody does, a stranger steps in at the last seconds.</p>
             </>
           )}
         </div>
