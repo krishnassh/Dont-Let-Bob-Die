@@ -1,6 +1,6 @@
 import { Component, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Badge } from './badge'
-import { GAME } from './config'
+import { BOT, GAME } from './config'
 import { LEVELS, levelFor } from './levels'
 import { countryName, Flag } from './flags'
 import { useParams } from 'react-router'
@@ -136,7 +136,11 @@ function Stats({ game }: { game: Game }) {
           {num(GAME.halfLifeFeeds)} feeds, down to {GAME.minSeconds} seconds. Right now it is <b>{clock(game.maxMs)}</b>.
         </li>
         <li>Bob levels up as people feed him: {LEVELS.slice(1).map((l) => `${l.name} at ${num(l.at)} feeds`).join(', ')}.</li>
-        <li>If the timer hits zero, Bob is gone. No second chance.</li>
+        {BOT.on ? (
+          <li>Madagascar Bot is a robot, not a person. If the last {BOT.lastMs / 1000} seconds arrive, it feeds Bob. Its saves are not counted anywhere.</li>
+        ) : (
+          <li>If the timer hits zero, Bob is gone. No second chance.</li>
+        )}
       </ul>
       <footer>
         <p>Bob has no official coin.</p>
@@ -182,6 +186,9 @@ export default function App() {
           <p className="timer num" role="timer" aria-label="Time left to feed Bob">{left === null ? '–:––' : clock(left)}</p>
         )}
         {!dead && <Friend />}
+          {!dead && state?.bot && (
+            <p className="note" role="status"><Flag code="MG" /> 🤖 <b>Madagascar Bot</b> saved Bob with {span(state.bot.saveMs)} left</p>
+          )}
           {!dead && state && (
             <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${num(next.at - feeds)} ${next.at - feeds === 1 ? 'feed' : 'feeds'} to ${next.name}` : ''}</p>
           )}
@@ -202,7 +209,7 @@ export default function App() {
               {!state ? 'WAKING BOB…' : game.feeding ? 'FEEDING…' : 'FEED BOB'}
             </button>
             {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
-              <p className="note">One feed per person per day. If the timer hits zero, he's gone forever.</p>
+              <p className="note">One feed per person per day. {BOT.on ? 'If nobody does, Madagascar Bot 🤖 steps in at the last second.' : "If the timer hits zero, he's gone forever."}</p>
             </>
           )}
         </div>

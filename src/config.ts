@@ -1,8 +1,17 @@
 /** The only place the game numbers live. The server imports this file too. */
-export const GAME = { baseSeconds: 3600, minSeconds: 3, halfLifeFeeds: 5000 }
+export const GAME = { baseSeconds: 600, minSeconds: 3, halfLifeFeeds: 5000 }
 
 export const maxSeconds = (totalFeeds: number) =>
   Math.max(GAME.minSeconds, GAME.baseSeconds * 0.5 ** (totalFeeds / GAME.halfLifeFeeds))
+
+/**
+ * Madagascar Bot: the server feeds Bob itself in the last seconds. The page always says it is a bot,
+ * and it never counts as a feed, a country or a closest call. Turn it off and Bob can die again.
+ */
+export const BOT = { on: true, lastMs: 10_000 }
+
+/** How long before the deadline the bot steps in: at most half of a very short timer. */
+export const botLead = (totalFeeds: number) => Math.min(BOT.lastMs, maxSeconds(totalFeeds) * 500)
 
 export const LIMITS = {
   /** high on purpose: mobile networks put many people behind one address */

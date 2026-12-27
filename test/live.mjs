@@ -57,7 +57,17 @@ if (a.state.diedAt) {
   assert.deepEqual([card.status, card.width], [200, 1200])
   assert.match(await (await fetch(`${BASE}/memory`)).text(), /og:title" content="Bob is gone\./)
   check('funeral link has its own title and 1200px image')
-} else if (process.argv[3] === 'death') {
+} else if (process.argv[3] === 'bot') {
+  const before = await state()
+  console.log(`waiting ${Math.ceil(a.left() / 1000)}s for the bot`)
+  await new Promise((r) => setTimeout(r, a.left() + 1000))
+  const after = await state()
+  assert.equal(after.diedAt, null)
+  assert.ok(after.bot && after.bot.saveMs > 0 && after.deadline > before.deadline)
+  assert.equal(after.totalFeeds, before.totalFeeds)
+  assert.deepEqual(after.countries, before.countries)
+  check(`the bot saved him with ${after.bot.saveMs}ms left, without counting as a feed`)
+} else if (process.argv[3] === 'death') { // needs BOT.on = false
   console.log(`waiting ${Math.ceil(a.left() / 1000)}s for the deadline`)
   while (a.left() > 0) await sleep(5)
   const late = await feed(await cookie())

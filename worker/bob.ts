@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { canFeed, LIMITS, maxSeconds, utcDay } from '../src/config'
+import { BOT, botLead, canFeed, LIMITS, maxSeconds, utcDay } from '../src/config'
 import type { FeedReply, Save, ServerMessage, State } from '../src/types'
 
 // D1 history only; nothing here identifies a person.
@@ -31,6 +31,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
         CREATE TABLE IF NOT EXISTS countries (code TEXT PRIMARY KEY, feeds INTEGER);
         CREATE TABLE IF NOT EXISTS closest (code TEXT, save_ms INTEGER);
         CREATE TABLE IF NOT EXISTS feeders (visitor TEXT, day TEXT, save TEXT, PRIMARY KEY (visitor, day));
+        CREATE TABLE IF NOT EXISTS bot (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER, save_ms INTEGER);
         CREATE TABLE IF NOT EXISTS flowers (visitor TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS ips (hash TEXT, day TEXT, feeds INTEGER, PRIMARY KEY (hash, day));
       `)
@@ -39,8 +40,9 @@ export class Bob extends DurableObject<Cloudflare.Env> {
         const now = Date.now()
         const deadline = now + maxSeconds(0) * 1000
         this.sql.exec('INSERT INTO meta VALUES (1, ?, ?, NULL, 0, NULL)', now, deadline)
-        await ctx.storage.setAlarm(deadline)
       }
+      // also moves an alarm that was set by an older version
+      if (this.meta().died_at === null) await this.schedule()
     })
   }
 
@@ -58,8 +60,25 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     return true
   }
 
+  /** The next time something has to happen: the bot steps in, or without it, he dies. */
+  private schedule() {
+    const { deadline, total_feeds } = this.meta()
+    return this.ctx.storage.setAlarm(deadline - (BOT.on ? botLead(total_feeds) : 0))
+  }
+
   async alarm() {
-    if (!this.checkDeath()) await this.ctx.storage.setAlarm(this.meta().deadline)
+    // too late is too late, even for the bot
+    if (this.checkDeath()) return
+    const { deadline, total_feeds } = this.meta()
+    const now = Date.now()
+    if (BOT.on && deadline - now <= botLead(total_feeds)) {
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec('UPDATE meta SET deadline = ?', now + Math.round(maxSeconds(total_feeds) * 1000))
+        this.sql.exec('INSERT OR REPLACE INTO bot VALUES (1, ?, ?)', now, deadline - now)
+      })
+      this.broadcast()
+    }
+    await this.schedule()
   }
 
   private sockets() {
@@ -82,6 +101,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
       lastCountry: m.last_country,
       viewers: this.sockets().length,
       flowers: this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM flowers').one().n,
+      bot: this.sql.exec<{ at: number; saveMs: number }>('SELECT at, save_ms AS saveMs FROM bot').toArray()[0] ?? null,
       countries: this.sql.exec<{ code: string; feeds: number }>('SELECT code, feeds FROM countries ORDER BY feeds DESC, code LIMIT 10').toArray(),
       closest: this.sql.exec<{ code: string; saveMs: number }>('SELECT code, save_ms AS saveMs FROM closest ORDER BY save_ms LIMIT 5').toArray(),
     }
@@ -137,6 +157,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
 
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('UPDATE meta SET deadline = ?, total_feeds = ?, last_country = ?', deadline, number, code)
+      this.sql.exec('DELETE FROM bot')
       this.sql.exec('INSERT INTO feeders VALUES (?, ?, ?)', visitor, day, JSON.stringify(me))
       this.sql.exec('INSERT INTO ips VALUES (?, ?, 1) ON CONFLICT (hash, day) DO UPDATE SET feeds = feeds + 1', ipHash, day)
       this.sql.exec('INSERT INTO countries VALUES (?, 1) ON CONFLICT (code) DO UPDATE SET feeds = feeds + 1', code)
@@ -146,7 +167,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
       this.sql.exec('DELETE FROM ips WHERE day < ?', day)
     })
     // the reply is not sent until these writes are on disk (Durable Object output gate)
-    await this.ctx.storage.setAlarm(deadline)
+    await this.schedule()
 
     // Waited for, so the save's share link works as soon as it is shown.
     // ponytail: if D1 is down the save still counts but its link has no preview; add a retry outbox if records matter.

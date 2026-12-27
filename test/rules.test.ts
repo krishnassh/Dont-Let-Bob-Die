@@ -4,8 +4,8 @@ import { maxSeconds } from '../src/config.ts'
 import { clock, msToNextUtcDay, span } from '../src/format.ts'
 
 test('max time halves every 5000 feeds and never drops under 3s', () => {
-  assert.equal(maxSeconds(0), 3600)
-  assert.equal(maxSeconds(5000), 1800)
+  assert.equal(maxSeconds(0), 600)
+  assert.equal(maxSeconds(5000), 300)
   assert.equal(maxSeconds(1e9), 3)
 })
 
