@@ -4,25 +4,36 @@ import { cardSvg } from './card-svg'
 import { flagUrl } from './flags'
 import type { Save } from './types'
 
-const dataUrl = async (url: string) => {
-  const blob = await (await fetch(url)).blob()
-  return new Promise<string>((done) => {
-    const reader = new FileReader()
-    reader.onload = () => done(reader.result as string)
-    reader.readAsDataURL(blob)
-  })
-}
+// stands in for the flag, so the card leaves room for it
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 
-export async function makeCard({ saveMs, number, code, pct }: Pick<Save, 'saveMs' | 'number' | 'code' | 'pct'>): Promise<Blob> {
-  // an SVG used as an image cannot load files, so the flag and font go inside it
-  const flag = flagUrl(code) ? await dataUrl(flagUrl(code)) : ''
-  const svg = cardSvg({ kind: 'save', saveMs, number, code, pct, flag }, location.host, font)
+const load = async (svg: string) => {
   const img = new Image()
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
   await img.decode()
+  return img
+}
+
+/**
+ * The flag is drawn onto the canvas by itself: some browsers paint a picture inside an SVG too late and
+ * leave a gap. A size is added because Firefox will not draw an SVG that has none.
+ */
+async function flagImage(code: string) {
+  const url = flagUrl(code)
+  if (!url) return null
+  const svg = await (await fetch(url)).text()
+  return load(/<svg[^>]*\swidth=/.test(svg) ? svg : svg.replace('<svg ', '<svg width="640" height="480" '))
+}
+
+export async function makeCard({ saveMs, number, code, pct }: Pick<Save, 'saveMs' | 'number' | 'code' | 'pct'>): Promise<Blob> {
+  const flag = await flagImage(code).catch(() => null)
+  // an SVG used as an image cannot load files, so the font goes inside it
+  const img = await load(cardSvg({ kind: 'save', saveMs, number, code, pct, flag: flag ? BLANK : '' }, location.host, font))
   const canvas = document.createElement('canvas')
   canvas.width = 1200
   canvas.height = 630
-  canvas.getContext('2d')!.drawImage(img, 0, 0)
+  const paint = canvas.getContext('2d')!
+  paint.drawImage(img, 0, 0)
+  if (flag) paint.drawImage(flag, 70, 398, 60, 45) // where card-svg.ts puts it
   return new Promise((done, fail) => canvas.toBlob((b) => (b ? done(b) : fail(new Error('no image'))), 'image/png'))
 }
