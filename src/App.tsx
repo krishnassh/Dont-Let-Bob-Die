@@ -186,9 +186,6 @@ export default function App() {
           <p className="timer num" role="timer" aria-label="Time left to feed Bob">{left === null ? '–:––' : clock(left)}</p>
         )}
         {!dead && <Friend />}
-          {!dead && state?.bot && (
-            <p className="note" role="status"><Flag code="MG" /> 🤖 <b>Madagascar Bot</b> saved Bob with {span(state.bot.saveMs)} left</p>
-          )}
           {!dead && state && (
             <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${num(next.at - feeds)} ${next.at - feeds === 1 ? 'feed' : 'feeds'} to ${next.name}` : ''}</p>
           )}
