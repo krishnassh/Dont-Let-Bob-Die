@@ -4,6 +4,15 @@ export const GAME = { baseSeconds: 600, minSeconds: 3, halfLifeFeeds: 5000 }
 export const maxSeconds = (totalFeeds: number) =>
   Math.max(GAME.minSeconds, GAME.baseSeconds * 0.5 ** (totalFeeds / GAME.halfLifeFeeds))
 
+/**
+ * Madagascar Bot: the server feeds Bob itself in the last seconds. The page always says it is a bot,
+ * and it never counts as a feed, a country or a closest call. Turn it off and Bob can die again.
+ */
+export const BOT = { on: true, lastMs: 10_000 }
+
+/** How long before the deadline the bot steps in: at most half of a very short timer. */
+export const botLead = (totalFeeds: number) => Math.min(BOT.lastMs, maxSeconds(totalFeeds) * 500)
+
 export const LIMITS = {
   /** high on purpose: mobile networks put many people behind one address */
   feedsPerIpPerDay: 30,
@@ -11,16 +20,6 @@ export const LIMITS = {
   /** at most 4 state broadcasts per second */
   broadcastMs: 250,
 }
-
-/** If nobody feeds him, a stranger does, with a random time in this range left. */
-export const RESCUE = { minSeconds: 5, maxSeconds: 30 }
-
-/** Where the rescuers come from. */
-export const RESCUERS = ['AR', 'AU', 'BD', 'BR', 'CA', 'CL', 'CO', 'DE', 'EG', 'ES', 'FI', 'FR', 'GB', 'GH', 'GR', 'ID', 'IE', 'IN', 'IS', 'IT', 'JP', 'KE', 'KR', 'MA', 'MN', 'MX', 'MY', 'NG', 'NL', 'NO', 'NP', 'NZ', 'PE', 'PH', 'PK', 'PL', 'PT', 'RO', 'SE', 'TH', 'TR', 'UA', 'US', 'UY', 'VN', 'ZA']
-
-/** When the stranger steps in. Very short timers (under a minute) are rescued at half time or later. */
-export const rescueAt = (deadline: number, maxMs: number, random = Math.random()) =>
-  deadline - Math.min(maxMs / 2, (RESCUE.minSeconds + random * (RESCUE.maxSeconds - RESCUE.minSeconds)) * 1000)
 
 /** A feed counts only if it is processed before the deadline. At the deadline itself, he is gone. */
 export const canFeed = (now: number, deadline: number) => now < deadline

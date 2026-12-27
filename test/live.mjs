@@ -57,17 +57,26 @@ if (a.state.diedAt) {
   assert.deepEqual([card.status, card.width], [200, 1200])
   assert.match(await (await fetch(`${BASE}/memory`)).text(), /og:title" content="Bob is gone\./)
   check('funeral link has its own title and 1200px image')
-} else if (process.argv[3] === 'rescue') {
-  console.log(`waiting up to ${Math.ceil(a.left() / 1000)}s for the rescue`)
-  const before = a.state.totalFeeds
-  while (a.state.totalFeeds === before) await sleep(100)
+} else if (process.argv[3] === 'bot') {
+  const before = await state()
+  console.log(`waiting ${Math.ceil(a.left() / 1000)}s for the bot`)
+  await new Promise((r) => setTimeout(r, a.left() + 1000))
+  const after = await state()
+  assert.equal(after.diedAt, null)
+  assert.ok(after.bot && after.bot.saveMs > 0 && after.deadline > before.deadline)
+  assert.equal(after.totalFeeds, before.totalFeeds)
+  assert.deepEqual(after.countries, before.countries)
+  check(`the bot saved him with ${after.bot.saveMs}ms left, without counting as a feed`)
+} else if (process.argv[3] === 'death') { // needs BOT.on = false
+  console.log(`waiting ${Math.ceil(a.left() / 1000)}s for the deadline`)
+  while (a.left() > 0) await sleep(5)
+  const late = await feed(await cookie())
+  assert.equal(late.status, 410)
+  check('a feed at the deadline is rejected')
   await sleep(500)
-  const { saveMs } = a.state.rescue
-  assert.ok(saveMs > 3000 && saveMs <= 30_000, `rescued with ${saveMs}ms left`)
-  assert.equal(a.state.diedAt, null)
-  assert.equal(b.state.totalFeeds, before + 1)
-  assert.ok(a.left() > 500_000)
-  check(`a stranger from ${a.state.rescue.code} saved him with ${(saveMs / 1000).toFixed(1)}s left; both clients saw it`)
+  assert.ok(a.state.diedAt && b.state.diedAt)
+  assert.equal(a.state.diedAt, a.state.deadline)
+  check('death reached both open clients, dated at the deadline')
 } else {
   assert.ok(Math.abs(a.left() - b.left()) < 300, `timers differ by ${a.left() - b.left()}ms`)
   check(`two clients agree to ${Math.abs(a.left() - b.left()).toFixed(0)}ms`)

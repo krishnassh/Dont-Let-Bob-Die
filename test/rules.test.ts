@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { maxSeconds, rescueAt } from '../src/config.ts'
+import { maxSeconds } from '../src/config.ts'
 import { clock, msToNextUtcDay, span } from '../src/format.ts'
 
 test('max time halves every 5000 feeds and never drops under 3s', () => {
@@ -18,10 +18,4 @@ test('countdown text', () => {
   assert.equal(span(4_270), '4.2 seconds')
   assert.equal(span(151_000), '2m 31s')
   assert.equal(msToNextUtcDay(86_400_000 * 3 + 1000), 86_399_000)
-})
-
-test('the rescue comes with 5 to 30 seconds left', () => {
-  assert.equal(rescueAt(1_000_000, 600_000, 0), 995_000)
-  assert.equal(rescueAt(1_000_000, 600_000, 1), 970_000)
-  assert.equal(rescueAt(1_000_000, 3000, 1), 998_500)
 })
