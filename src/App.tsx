@@ -187,7 +187,7 @@ export default function App() {
         )}
         {!dead && <Friend />}
           {!dead && state && (
-            <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${num(next.at - feeds)} ${next.at - feeds === 1 ? 'feed' : 'feeds'} to ${next.name}` : ''}</p>
+            <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${next.name}: ${num(feeds)} / ${num(next.at)} feeds` : ''}</p>
           )}
           <div className="stage">
             <Fallback>
