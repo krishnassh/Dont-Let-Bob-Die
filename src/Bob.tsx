@@ -7,6 +7,7 @@ import { FACE_CAMERA, IsoBox, Label, LINE, PALETTE, type Tone } from './iso'
 import { heartShape } from './Decor'
 import type { Emote } from './emotes'
 import { calm, feedBus, type Mood } from './mood'
+import * as sound from './sound'
 
 const W = 1.8, H = 1.6, D = 1.7, R = 0.36
 const FOOT = 0.22
@@ -94,14 +95,6 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
       [[x + k, -y - 0.12, z + k], [x + k, y, z + k], near],
     ] as P3[][]
   }, [])
-  // Corner nodes around the silhouette plus the near corner.
-  const corners = useMemo(() => {
-    const x = W / 2 - R, y = H / 2 - R, z = D / 2 - R, n = R / Math.sqrt(3)
-    return [[-1, 1, 1], [-1, -1, 1], [1, -1, 1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [1, 1, 1]].map(
-      ([a, b, c]) => [a * (x + n), b * (y + n), c * (z + n)] as P3,
-    )
-  }, [])
-
   const root = useRef<THREE.Group>(null!)
   const squash = useRef<THREE.Group>(null!)
   const alive = useRef<THREE.Group>(null!)
@@ -124,6 +117,8 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
   const s = useRef({
     pose: { ...BASE }, pointer: null as null | { x: number; y: number }, look: new THREE.Vector2(),
     tip: new THREE.Vector2(0, 0.9), vel: new THREE.Vector2(), blink: 2, giggle: -9, died: -1, lastLift: 0,
+    // jelly: how squashed or stretched and leaning he is, and the finger holding him
+    sq: 0, sqv: 0, lean: 0, leanv: 0, grab: null as null | { x: number; y: number; dx: number; dy: number },
   })
 
   useEffect(() => {
@@ -183,11 +178,19 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
     const landing = phase > 0.8 && phase < 1.05 ? Math.sin(((phase - 0.8) / 0.25) * Math.PI) * -0.07 * p.hop : 0
     const chew = fed && ate < 0.35 ? -Math.sin((ate / 0.35) * Math.PI) * 0.22 : fed && ate > 0.9 ? Math.sin((ate - 0.9) * 22) * (1.3 - ate) * 0.3 : 0
     const breathe = Math.sin(t * 2.4 * p.breathe) * 0.022 * Math.min(1, p.breathe)
-    const sy = 1 + (breathe + landing + chew + giggle * 0.09) * motion
+    // a loose spring pulls him after the finger, and wobbles him back when let go
+    const pull = st.grab
+    const toSq = pull ? THREE.MathUtils.clamp(-0.18 - pull.dy / 260, -0.38, 0.5) : 0
+    const toLean = pull ? THREE.MathUtils.clamp(pull.dx / 220, -0.8, 0.8) : 0
+    st.sqv += ((toSq - st.sq) * 240 - st.sqv * 8) * dt
+    st.leanv += ((toLean - st.lean) * 200 - st.leanv * 7) * dt
+    st.sq += st.sqv * dt
+    st.lean += st.leanv * dt
+    const sy = THREE.MathUtils.clamp(1 + (breathe + landing + chew + giggle * 0.09) * motion + st.sq, 0.55, 1.6)
     squash.current.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy))
 
-    root.current.position.set(Math.sin(t * 47) * 0.035 * p.shake * motion, lift, 0)
-    root.current.rotation.z = (Math.sin(t * 5.5) * 0.07 * p.wobble + Math.sin(t * 31) * 0.02 * p.shake + giggle * 0.05) * motion
+    root.current.position.set(Math.sin(t * 47) * 0.035 * p.shake * motion + st.lean * 0.25, lift, -st.lean * 0.25)
+    root.current.rotation.z = (Math.sin(t * 5.5) * 0.07 * p.wobble + Math.sin(t * 31) * 0.02 * p.shake + giggle * 0.05) * motion - st.lean * 0.22
 
     // eyes follow the pointer
     let lx = 0, ly = 0
@@ -210,7 +213,7 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
     if (st.blink < -0.13) st.blink = 1.5 + Math.random() * 3.5
     const lid = st.blink < 0 ? 0.08 : 1
     const isDead = mood === 'dead'
-    const happyShut = gig || (fed && ate > 0.35)
+    const happyShut = gig || !!pull || (fed && ate > 0.35)
     eyes.current.forEach((eye, i) => {
       if (!eye) return
       eye.position.set((i ? 0.34 : -0.34) + st.look.x * 0.085, CY + 0.14 + st.look.y * 0.065, FRONT)
@@ -238,7 +241,7 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
     })
 
     // mouth: a curve that bends from frown to smile, or a round "aaah"
-    const gapeSize = isDead ? 0 : mouthSoon.current || (fed && ate < 0.2) ? 1 : gig || emote === 'joy' ? 0.6 : emote === 'wow' ? 0.4 : mood === 'dying' ? 0.3 : 0
+    const gapeSize = isDead ? 0 : mouthSoon.current || (fed && ate < 0.2) ? 1 : pull || gig || emote === 'joy' ? 0.6 : emote === 'wow' ? 0.4 : mood === 'dying' ? 0.3 : 0
     const g = THREE.MathUtils.damp(gape.current.scale.x, gapeSize, 18, dt)
     gape.current.scale.setScalar(g)
     gape.current.visible = g > 0.05
@@ -285,12 +288,46 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
     })
   })
 
-  const tickle = (e: ThreeEvent<MouseEvent>) => {
-    e.stopPropagation()
-    s.current.giggle = e.eventObject.userData.clock.elapsedTime
-    feedBus.dispatchEvent(new Event('poke'))
-  }
+  const canvas = useThree((st) => st.gl.domElement)
   const clock = useThree((st) => st.clock)
+
+  /** Press to squish, drag to stretch, let go to boing. A quick press is a tickle. */
+  const grab = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation()
+    const st = s.current
+    if (st.grab || mood === 'dead') return
+    const held = (st.grab = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 })
+    st.sqv -= 2.5
+    canvas.style.cursor = 'grabbing'
+    sound.unlock()
+    sound.squish()
+
+    const move = (m: PointerEvent) => {
+      held.dx = m.clientX - held.x
+      held.dy = m.clientY - held.y
+    }
+    const still = (m: TouchEvent) => m.preventDefault() // the page must not scroll while he is held
+    const drop = () => {
+      removeEventListener('pointermove', move)
+      removeEventListener('pointerup', drop)
+      removeEventListener('pointercancel', drop)
+      removeEventListener('touchmove', still)
+      st.grab = null
+      canvas.style.cursor = ''
+      if (Math.hypot(held.dx, held.dy) > 24) {
+        sound.boing()
+        feedBus.dispatchEvent(new Event('squish'))
+      } else {
+        st.giggle = clock.elapsedTime
+        sound.giggle()
+        feedBus.dispatchEvent(new Event('poke'))
+      }
+    }
+    addEventListener('pointermove', move)
+    addEventListener('pointerup', drop)
+    addEventListener('pointercancel', drop)
+    addEventListener('touchmove', still, { passive: false })
+  }
 
   return (
     <>
@@ -298,7 +335,7 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
         {/* pivot on the bottom right edge, so Bob tips over sideways */}
         <group position={[W / 2, 0, 0]}>
           <group ref={alive}>
-            <group position={[-W / 2, 0, 0]} onClick={tickle} userData={{ clock }}>
+            <group position={[-W / 2, 0, 0]} onPointerDown={grab} onPointerOver={() => { canvas.style.cursor = 'grab' }} onPointerOut={() => { canvas.style.cursor = '' }}>
               {[[-0.45, FRONT - 0.34], [0.45, FRONT - 0.34]].map(([x, z]) => (
                 <Foot key={x} position={[x, FOOT / 2 + t0, z]} mats={mats} t={t0} />
               ))}
@@ -307,7 +344,6 @@ export function Bob({ mood, emote, level, gulpAt, mouthSoon }: { level: number; 
                   <mesh geometry={hull} material={mats.line} />
                   <mesh geometry={body} material={mats.faces} />
                   {ridges.map((pts, i) => <Ridge key={i} points={pts} mats={mats} />)}
-                  {corners.map((c, i) => <CornerNode key={i} position={c} mats={mats} />)}
 
                   {level >= 3 && mood !== 'dead' && <Crown />}
                   <group position={[0, H / 2, 0]}>
@@ -429,31 +465,6 @@ function Ridge({ points, mats, width = LINE, line }: { points: P3[]; mats: Mats;
   const ref = line ?? own
   useFrame(() => ref.current.material.color.copy(mats.line.color))
   return <Line ref={ref} points={points} color="#4F1FE8" lineWidth={width} />
-}
-
-function CornerNode({ position, mats }: { position: P3; mats: Mats }) {
-  const zoom = useThree((s) => s.camera.zoom)
-  const ref = useRef<THREE.Group>(null!)
-  const q = useMemo(() => new THREE.Quaternion(), [])
-  // Pull the node toward the camera so it is never half hidden. With an ortho camera that keeps the same
-  // spot on screen, but the direction has to follow Bob as he wobbles and tips.
-  useFrame(() => {
-    ref.current.parent!.getWorldQuaternion(q).invert()
-    ref.current.position.set(0.8, 0.8, 0.8).applyQuaternion(q)
-    ref.current.position.x += position[0]
-    ref.current.position.y += position[1]
-    ref.current.position.z += position[2]
-  })
-  return (
-    <group ref={ref} quaternion={FACE_CAMERA} scale={1 / zoom}>
-      <mesh material={mats.ink}>
-        <circleGeometry args={[5.5, 20]} />
-      </mesh>
-      <mesh material={mats.right} position={[0, 0, 0.5]}>
-        <circleGeometry args={[5.5 - LINE, 20]} />
-      </mesh>
-    </group>
-  )
 }
 
 /** Flat outlined oval on the front face (the little hand). */

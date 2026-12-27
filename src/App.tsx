@@ -12,7 +12,7 @@ import { useParams } from 'react-router'
 import { clock, span } from './format'
 import { useGame } from './game'
 import { feedBus } from './mood'
-import { nom } from './sound'
+import * as sound from './sound'
 import type { State } from './types'
 
 const Scene = memo(lazy(() => import('./Scene')))
@@ -69,7 +69,8 @@ function Funeral({ game }: { game: Game }) {
         {num(state?.totalFeeds ?? 0)} {state?.totalFeeds === 1 ? 'feed' : 'feeds'}.{' '}
         {state?.lastCountry ? <>Last snack from <Flag code={state.lastCountry} /> {countryName(state.lastCountry)}.</> : 'Nobody fed him.'}
       </p>
-      <button className="feed" onClick={() => void game.leaveFlower()} disabled={game.flowered}>
+      <button className="feed" onClick={() => void game.leaveFlower()} disabled={game.flowered || game.flowering} aria-busy={game.flowering}>
+        {game.flowering && <span className="spinner small" />}
         {game.flowered ? 'FLOWER LEFT' : 'LEAVE A FLOWER'}
       </button>
       <button className="memory" onClick={share}>Share his memory</button>
@@ -116,9 +117,9 @@ function Needs({ game }: { game: Game }) {
   return (
     <div className="needs">
       {leftOf(game).map((n) => (
-        <button key={n.id} className={n.pct < 30 ? 'low' : ''} disabled={!game.state || game.feeding} onClick={() => void game.feed(n.id)}>
-          <Icon name={n.id} size={38} />
-          {n.label}
+        <button key={n.id} className={n.pct < 30 ? 'low' : ''} disabled={!game.state || !!game.feeding} aria-busy={game.feeding === n.id} onClick={() => { sound.unlock(); sound.care[n.id](); void game.feed(n.id) }}>
+          {game.feeding === n.id ? <span className="spinner" /> : <Icon name={n.id} size={38} />}
+          {game.feeding === n.id ? 'Sending…' : n.label}
           <progress max={100} value={n.pct} aria-label={`${n.label} left`} />
         </button>
       ))}
@@ -153,7 +154,7 @@ function About({ game, feeds, level }: { game: Game; feeds: number; level: numbe
         {LEVELS[level].name} <b>{next ? `${num(feeds)} / ${num(next.at)}` : 'max!'}</b>
         <progress max={next ? next.at - LEVELS[level].at : 1} value={next ? feeds - LEVELS[level].at : 1} />
       </label>
-      <p className="tip"><Icon name="star" size={16} /> Psst: tap Bob to say hi</p>
+      <p className="tip"><Icon name="star" size={16} /> Psst: poke him, or grab and stretch!</p>
     </aside>
   )
 }
@@ -202,16 +203,27 @@ export default function App() {
   const feeds = preview ? Number(preview) : (state?.totalFeeds ?? 0)
   const level = levelFor(feeds)
   const next = LEVELS[level + 1]
-  const [sound, setSound] = useState(false)
-  const { emote, say } = useEmote(mood)
+  const [soundOn, setSoundOn] = useState(sound.soundOn)
+  const { emote, say, touched } = useEmote(mood)
   const lowest = leftOf(game).reduce((a, b) => (b.pct < a.pct ? b : a))
+  const words = touched || mood === 'happy' ? say : lowest.ask
+  // he babbles when touched, and when his mood changes
+  const sad = mood === 'worried' || mood === 'dying'
+  useEffect(() => { if (touched) sound.babble(say, sad) }, [say, touched, sad])
+  useEffect(() => { if (mood !== 'dead') sound.babble(mood, sad) }, [mood, sad])
 
+  // browsers only allow sound after a touch or key press
   useEffect(() => {
-    if (!sound) return
-    const play = () => nom(1.35) // when the snack reaches his mouth
+    addEventListener('pointerdown', sound.unlock)
+    addEventListener('keydown', sound.unlock)
+    const play = () => sound.nom(1.35) // when the snack reaches his mouth
     feedBus.addEventListener('feed', play)
-    return () => feedBus.removeEventListener('feed', play)
-  }, [sound])
+    return () => {
+      removeEventListener('pointerdown', sound.unlock)
+      removeEventListener('keydown', sound.unlock)
+      feedBus.removeEventListener('feed', play)
+    }
+  }, [])
 
   return (
     <main className={mood}>
@@ -221,8 +233,8 @@ export default function App() {
           <header>
             <span className="mark"><img src="/bob.svg" alt="" width={24} height={24} />Don't Let Bob Die</span>
             <span className="viewers"><i />{state ? num(state.viewers) : '–'}<span className="sr"> people </span> watching</span>
-            <button className="sound" aria-pressed={sound} onClick={() => { if (!sound) nom(); report(sound ? 'sound_off' : 'sound_on'); setSound(!sound) }}>
-              Sound {sound ? 'on' : 'off'}
+            <button className="sound" aria-pressed={soundOn} onClick={() => { sound.unlock(); sound.setSound(!soundOn); if (!soundOn) sound.giggle(); report(soundOn ? 'sound_off' : 'sound_on'); setSoundOn(!soundOn) }}>
+              Sound {soundOn ? 'on' : 'off'}
             </button>
           </header>
           <h1>{dead ? 'Bob is gone.' : "Don't let Bob die."}</h1>
@@ -236,7 +248,7 @@ export default function App() {
             <p className="level num">Level {level + 1} · <b>{LEVELS[level].name}</b>{next ? ` · ${next.name}: ${num(feeds)} / ${num(next.at)} feeds` : ''}</p>
           )}
           <div className="stage" onClick={(e) => { if (e.target instanceof HTMLCanvasElement) report('tap_bob') }}>
-            {!dead && <p className="bubble" key={say} aria-hidden="true">{mood === 'happy' ? say : lowest.ask}</p>}
+            {!dead && <p className="bubble" key={words} aria-hidden="true">{words}</p>}
             <Fallback>
               <Suspense fallback={still}>
                 <Scene mood={mood} emote={emote} level={level} flowers={state?.flowers ?? 0} fallback={still} />
@@ -248,6 +260,7 @@ export default function App() {
           ) : (
             <>
               {!me && <Needs game={game} />}
+              {game.feeding && <p className="note" role="status">On the way to Bob, hang on…</p>}
               {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
               {me ? (
                 <Saved me={me} now={now} />

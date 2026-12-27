@@ -19,6 +19,8 @@ export const SAYS: Record<Emote, string[]> = {
   dying: ['pls feed me!!', 'i feel tiny…'],
   dead: [''],
 }
+const SQUISHED = ['boing!!', 'squiiish', 'so bouncy!', 'again! again!', 'hehe stretchy']
+const PATTED = ['hehe that tickles', 'boop!', 'hi hi hi', 'i like you', 'pat pat ♥', 'eee!']
 
 const pick = <T,>(list: T[], not?: T) => {
   const rest = list.filter((x) => x !== not)
@@ -27,29 +29,32 @@ const pick = <T,>(list: T[], not?: T) => {
 
 /** A new face every few seconds while he is well, on every tap, and hearts after a snack. */
 export function useEmote(mood: Mood) {
-  const [face, setFace] = useState<{ emote: Emote; say: string }>({ emote: 'smile', say: SAYS.smile[0] })
+  const [face, setFace] = useState<{ emote: Emote; say: string; touched: boolean }>({ emote: 'smile', say: SAYS.smile[0], touched: false })
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>
     let last: Emote = 'smile'
-    const show = (emote: Emote, ms: number) => {
+    const show = (emote: Emote, ms: number, lines?: string[]) => {
       clearTimeout(timer)
       last = emote
-      setFace({ emote, say: pick(SAYS[emote]) })
+      setFace((was) => ({ emote, say: pick(lines ?? SAYS[emote], was.say), touched: !!lines }))
       timer = setTimeout(next, ms)
     }
     const next = () => show(mood === 'happy' ? pick(PLAY, last) : mood === 'hungry' ? pick<Emote>(['hungry', 'smile', 'wow', 'silly'], last) : mood, 4000)
-    const poke = () => show(pick<Emote>(['joy', 'wink', 'love', 'wow', 'silly'], last), 2500)
+    const poke = () => show(pick<Emote>(['joy', 'wink', 'love', 'wow', 'silly'], last), 2500, PATTED)
+    const squished = () => show(pick<Emote>(['joy', 'wow', 'silly'], last), 2500, SQUISHED)
     const fed = () => show('love', 4500)
     if (mood === 'happy') show('smile', 3000)
     else next()
     if (mood !== 'dead') {
       feedBus.addEventListener('poke', poke)
+      feedBus.addEventListener('squish', squished)
       feedBus.addEventListener('feed', fed)
     }
     return () => {
       clearTimeout(timer)
       feedBus.removeEventListener('poke', poke)
+      feedBus.removeEventListener('squish', squished)
       feedBus.removeEventListener('feed', fed)
     }
   }, [mood])

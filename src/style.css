@@ -162,3 +162,18 @@ progress::-moz-progress-bar { background: #8a63ff; border-radius: 99px; }
   .row > *, .ask .row > * { font-size: 11px; }
   .viewers, .sound { font-size: 11px; }
 }
+
+.stage { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.stage, .stage canvas { cursor: default; }
+
+/* lists in cards: no divider under the last row, and every card has the same border */
+.rows li:last-child { border-bottom: 0; }
+.board .rows li, .stats .rows li { border-bottom-width: 1px; }
+.stats .rows, .stats ul:not(.rows), .totals div { border: 2px solid #4f1fe8; }
+.stats .rows:empty { display: none; }
+.board, .about { padding-bottom: 14px; }
+
+.spinner { display: block; box-sizing: border-box; width: 38px; height: 38px; border-radius: 50%; border: 5px solid #e5defc; border-top-color: #4f1fe8; animation: spin 0.7s linear infinite; }
+.spinner.small { display: inline-block; width: 18px; height: 18px; border-width: 3px; margin-right: 8px; vertical-align: -3px; }
+.needs button[aria-busy='true'] { opacity: 1; background: #f4f1fe; }
+@keyframes spin { to { transform: rotate(360deg); } }
