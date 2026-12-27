@@ -1,10 +1,11 @@
-import { Component, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Component, lazy, memo, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Badge } from './badge'
 import { FEED_EVERY_MS, GAME, RESCUE } from './config'
 import { LEVELS, levelFor } from './levels'
 import { useEmote } from './emotes'
 import { report } from './fingerprint'
 import { Icon } from './icons'
+import { ShareButtons } from './share'
 import { NEEDS, needOf } from './needs'
 import { countryName, Flag } from './flags'
 import { useParams } from 'react-router'
@@ -34,35 +35,18 @@ type Game = ReturnType<typeof useGame>
 function Saved({ me, now }: { me: NonNullable<Game['me']>; now: number }) {
   const text = `I ${needOf(me.need)?.verb ?? 'saved him'} with ${span(me.saveMs)} left. Bob needs more than me, come help!`
   const link = `${location.origin}/s/${me.id}`
-  const tweet = `https://x.com/intent/tweet?${new URLSearchParams({ text, url: link })}`
-  // made up front, so the buttons can act inside the click (Safari requires that for share and clipboard)
-  const [image, setImage] = useState<File>()
-  const [copied, setCopied] = useState(false)
+  const [image, setImage] = useState<Blob>()
   useEffect(() => {
     import('./card').then((card) => card.makeCard(me))
-      .then((png) => setImage(new File([png], 'i-saved-bob.png', { type: 'image/png' })))
+      .then(setImage)
       .catch((e) => console.error('share card failed', e))
   }, [me])
-  const url = useMemo(() => image && URL.createObjectURL(image), [image])
-  useEffect(() => () => { if (url) URL.revokeObjectURL(url) }, [url])
-  // the phone's own share sheet, with the picture when it can take one
-  const share = () => {
-    const files = image && navigator.canShare?.({ files: [image] }) ? [image] : undefined
-    report('share')
-    void navigator.share({ files, text, url: link }).catch(() => {})
-  }
   return (
     <div className="saved" role="status">
-      <p className="big">You {needOf(me.need)?.verb} with {span(me.saveMs)} left</p>
-      <p><b>You can't help again yet. Ask a friend!</b></p>
-      <AskFriend />
-      <p>Feed #{num(me.number)} · <Flag code={me.code} /> {countryName(me.code)}</p>
-      <a className="share" href={tweet} onClick={() => report('share_x')} target="_blank" rel="noopener noreferrer">Ask friends on X</a>
-      <div className="row">
-        {url && <a href={url} download="i-saved-bob.png" onClick={() => report('download_image')}>Download image</a>}
-        {'share' in navigator && <button onClick={share}>Share</button>}
-        <button onClick={() => { report('copy_link'); void navigator.clipboard.writeText(link).then(() => setCopied(true)) }}>{copied ? 'Copied!' : 'Copy link'}</button>
-      </div>
+      <p className="big">You {needOf(me.need)?.verb}!</p>
+      <p className="detail">{span(me.saveMs)} to spare · #{num(me.number)} · <Flag code={me.code} /> {countryName(me.code)}</p>
+      <p className="detail">Your turn is used. Ask a friend to help with the rest.</p>
+      <ShareButtons label="Ask on X" text={text} link={link} image={image} />
       <p className="note">Your next turn in <span className="num">{clock(Math.max(0, me.at + FEED_EVERY_MS - now))}</span></p>
     </div>
   )
@@ -121,7 +105,6 @@ function Leaderboard({ countries, dead }: { countries: State['countries']; dead:
 
 const FEELING = { happy: 'Happy', hungry: 'Peckish', worried: 'Worried', dying: 'In trouble', dead: 'Gone' }
 
-/** How Bob is doing right now: tummy and next level. */
 /** What is left of each need, as a share of the current maximum. */
 const leftOf = (game: Game) =>
   NEEDS.map((n) => ({
@@ -129,11 +112,11 @@ const leftOf = (game: Game) =>
     pct: game.state ? Math.round(Math.min(100, Math.max(0, ((game.state.needs[n.id] - game.now) / game.maxMs) * 100))) : 100,
   }))
 
-function Needs({ game, waiting }: { game: Game; waiting: boolean }) {
+function Needs({ game }: { game: Game }) {
   return (
     <div className="needs">
       {leftOf(game).map((n) => (
-        <button key={n.id} className={n.pct < 30 ? 'low' : ''} disabled={!game.state || game.feeding || waiting} onClick={() => void game.feed(n.id)}>
+        <button key={n.id} className={n.pct < 30 ? 'low' : ''} disabled={!game.state || game.feeding} onClick={() => void game.feed(n.id)}>
           <Icon name={n.id} size={38} />
           {n.label}
           <progress max={100} value={n.pct} aria-label={`${n.label} left`} />
@@ -143,16 +126,17 @@ function Needs({ game, waiting }: { game: Game; waiting: boolean }) {
   )
 }
 
-/** Asks someone else to take the next turn. */
+/** Asks someone else to take a turn, with the same picture that link previews show. */
 function AskFriend() {
-  const [copied, setCopied] = useState(false)
-  const ask = () => {
-    report('ask_friend')
-    const data = { text: 'Bob needs food, water, a bath and playtime. I can only do one. Help me?', url: location.origin }
-    if (typeof navigator.share === 'function') void navigator.share(data).catch(() => {})
-    else void navigator.clipboard.writeText(`${data.text} ${data.url}`).then(() => setCopied(true))
-  }
-  return <button className="memory ask" onClick={ask}>{copied ? 'Copied! Send it to a friend' : <><Icon name="letter" size={22} /> Ask a friend to help</>}</button>
+  const [image, setImage] = useState<Blob>()
+  useEffect(() => {
+    void fetch('/api/card/home.png').then((r) => (r.ok ? r.blob() : undefined)).then(setImage).catch(() => {})
+  }, [])
+  return (
+    <div className="ask">
+      <ShareButtons label="Ask a friend on X" text="Bob needs food, water, a bath and playtime. I can only do one. Help me?" link={location.origin} image={image} />
+    </div>
+  )
 }
 
 /** How Bob is doing right now: every need, and the next level. */
@@ -263,7 +247,7 @@ export default function App() {
             <Funeral game={game} />
           ) : (
             <>
-              <Needs game={game} waiting={!!me} />
+              {!me && <Needs game={game} />}
               {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
               {me ? (
                 <Saved me={me} now={now} />

@@ -127,11 +127,38 @@ progress::-moz-progress-bar { background: #8a63ff; border-radius: 99px; }
 .needs progress { height: 8px; }
 .needs progress::-webkit-progress-value { background: #8a63ff; }
 .needs progress::-moz-progress-bar { background: #8a63ff; }
-.ask { margin-top: 10px; border-radius: 99px; padding: 8px 18px; }
+.ask { width: min(100%, 420px); margin-top: 4px; font-size: 14px; }
 
 .icon { vertical-align: -5px; }
 .tummy::-webkit-progress-value { background: #5fc9a0; }
 .tummy::-moz-progress-bar { background: #5fc9a0; }
 .needs progress::-webkit-progress-value { background: #5fc9a0; }
 .needs progress::-moz-progress-bar { background: #5fc9a0; }
-.saved .ask { margin-top: 6px; }
+.share .icon { margin-right: 4px; }
+.row > * { white-space: nowrap; }
+.ask .row > * { border-radius: 99px; }
+
+.share { display: flex; align-items: center; justify-content: center; gap: 8px; border-radius: 99px; background: linear-gradient(#7a52ff, #4f1fe8); box-shadow: 0 4px 0 #2f0fa8; }
+.share .icon { margin: 0; }
+.row { margin-top: 12px; }
+.row > *, .ask .row > * { display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px; font-size: 12px; border-radius: 16px; box-shadow: 0 4px 0 #4f1fe833; }
+.row > :active, .share:active { transform: translateY(2px); box-shadow: none; }
+.saved { padding: 16px; }
+.saved .big { font-size: 21px; margin: 0 0 6px; }
+.saved .detail { margin: 2px 0; font-size: 13px; color: #6a6190; text-wrap: balance; }
+.saved .share { margin-top: 12px; }
+.row > * { color: #3b2a8c; justify-content: center; }
+
+/* ---- any screen: the first view grows with its content, and Bob never gets squeezed out ---- */
+.first { height: auto; min-height: 100svh; }
+.stage { flex: 1 0 clamp(250px, 40svh, 460px); }
+.stage > div { position: absolute !important; inset: 0; }
+.saved, .needs, .ask { max-width: 100%; }
+@media (max-width: 360px) {
+  .first { padding-left: 10px; padding-right: 10px; }
+  .needs { gap: 5px; }
+  .needs button { padding-left: 4px; padding-right: 4px; font-size: 12px; }
+  .row { gap: 5px; }
+  .row > *, .ask .row > * { font-size: 11px; }
+  .viewers, .sound { font-size: 11px; }
+}

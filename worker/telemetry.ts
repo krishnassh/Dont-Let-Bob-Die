@@ -1,5 +1,5 @@
 // Every action, with the address and device it came from. Kept in D1; nothing deletes it.
-export const CLIENT_ACTIONS = ['share_x', 'share', 'copy_link', 'download_image', 'sound_on', 'sound_off', 'tap_bob', 'share_memory', 'ask_friend']
+export const CLIENT_ACTIONS = ['share_x', 'share', 'copy_link', 'copy_image', 'download_image', 'sound_on', 'sound_off', 'tap_bob', 'share_memory']
 
 const TABLE = 'CREATE TABLE IF NOT EXISTS events (at INTEGER NOT NULL, ip TEXT NOT NULL, device TEXT, visitor TEXT, country TEXT, user_agent TEXT, action TEXT NOT NULL, result TEXT)'
 
