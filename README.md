@@ -1,6 +1,6 @@
 # Don't Let Bob Die
 
-One shared creature. Anyone can feed him once a day. The timer starts at 10 minutes. In the last 10 seconds, Madagascar Bot (a robot, labelled as one) feeds him. With `BOT.on = false` in `src/config.ts`, he dies for good when the timer hits zero.
+One shared creature. Anyone can feed him once every 5 minutes. The timer starts at 10 minutes. In the last 10 seconds, Madagascar Bot (a robot, labelled as one) feeds him. With `BOT.on = false` in `src/config.ts`, he dies for good when the timer hits zero.
 
 Live: https://feedbob.enterprised.dev
 

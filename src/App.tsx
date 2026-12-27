@@ -1,10 +1,10 @@
 import { Component, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Badge } from './badge'
-import { BOT, GAME } from './config'
+import { BOT, FEED_EVERY_MS, GAME } from './config'
 import { LEVELS, levelFor } from './levels'
 import { countryName, Flag } from './flags'
 import { useParams } from 'react-router'
-import { clock, msToNextUtcDay, span } from './format'
+import { clock, span } from './format'
 import { useGame } from './game'
 import { feedBus } from './mood'
 import { nom } from './sound'
@@ -56,7 +56,7 @@ function Saved({ me, now }: { me: NonNullable<Game['me']>; now: number }) {
         {'share' in navigator && <button onClick={share}>Share</button>}
         <button onClick={() => void navigator.clipboard.writeText(link).then(() => setCopied(true))}>{copied ? 'Copied!' : 'Copy link'}</button>
       </div>
-      <p className="note">Feed him again in <span className="num">{clock(msToNextUtcDay(now))}</span></p>
+      <p className="note">Feed him again in <span className="num">{clock(Math.max(0, me.at + FEED_EVERY_MS - now))}</span></p>
     </div>
   )
 }
@@ -130,7 +130,7 @@ function Stats({ game }: { game: Game }) {
       <h2>How it works</h2>
       <ul>
         <li>There is only one Bob. The whole planet shares him.</li>
-        <li>Feed him and the timer starts again. You get one feed per day (UTC).</li>
+        <li>Feed him and the timer starts again. You can feed him once every {FEED_EVERY_MS / 60_000} minutes.</li>
         <li>
           The more Bob eats, the faster he gets hungry. The timer starts at {GAME.baseSeconds / 60} minutes and halves every{' '}
           {num(GAME.halfLifeFeeds)} feeds, down to {GAME.minSeconds} seconds. Right now it is <b>{clock(game.maxMs)}</b>.
@@ -206,7 +206,7 @@ export default function App() {
               {!state ? 'WAKING BOB…' : game.feeding ? 'FEEDING…' : 'FEED BOB'}
             </button>
             {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
-              <p className="note">One feed per person per day. {BOT.on ? 'If nobody does, Madagascar Bot 🤖 steps in at the last second.' : "If the timer hits zero, he's gone forever."}</p>
+              <p className="note">One feed per person every {FEED_EVERY_MS / 60_000} minutes. {BOT.on ? 'If nobody does, Madagascar Bot 🤖 steps in at the last second.' : "If the timer hits zero, he's gone forever."}</p>
             </>
           )}
         </div>

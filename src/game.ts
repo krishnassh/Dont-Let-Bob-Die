@@ -1,13 +1,13 @@
 // The browser's view of the one Bob. The server decides everything; this only draws the countdown in between.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { maxSeconds, utcDay } from './config'
+import { FEED_EVERY_MS, maxSeconds } from './config'
 import { moodFor, sendSnack } from './mood'
 import { prepareTurnstile, turnstileToken } from './turnstile'
 import type { FeedReply, Save, ServerMessage, State } from './types'
 
 const PROBLEMS = {
   dead: 'Too late. Bob is gone.',
-  fed: 'You already fed him today.',
+  fed: 'You just fed him. Give it a few minutes.',
   busy: 'Too many feeds from your network. Try later.',
   robot: 'Are you a robot? Please try again.',
   broken: 'Bob cannot eat right now. Try again soon.',
@@ -92,12 +92,11 @@ export function useGame() {
     }
   }, [apply])
 
-  const today = utcDay(now)
   useEffect(() => {
-    // on load, and again when the day turns: did this visitor already feed him?
+    // did this visitor feed him a moment ago?
     void fetch('/api/me').then((r) => r.json() as Promise<{ me: Save | null; flowered: boolean }>).then((r) => { setMe(r.me); setFlowered(r.flowered) }).catch(() => {})
     void prepareTurnstile().catch(() => {})
-  }, [today])
+  }, [])
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 100)
@@ -141,5 +140,5 @@ export function useGame() {
   // only the server can say he is dead; at 0.0 we wait for its word
   const mood = preview !== null ? moodFor(preview) : state?.diedAt ? 'dead' : moodFor(Math.max(pct, 0.1))
 
-  return { state, left: preview !== null ? (maxMs * preview) / 100 : left, maxMs, pct, mood, now: now + offset.current, me: me?.day === today ? me : null, feed, feeding, problem, flowered, leaveFlower, setPct }
+  return { state, left: preview !== null ? (maxMs * preview) / 100 : left, maxMs, pct, mood, now: now + offset.current, me: me && now + offset.current - me.at < FEED_EVERY_MS ? me : null, feed, feeding, problem, flowered, leaveFlower, setPct }
 }

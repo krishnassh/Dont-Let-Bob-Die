@@ -1,5 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
-import { BOT, botLead, canFeed, LIMITS, maxSeconds, utcDay } from '../src/config'
+import { BOT, botLead, canFeed, FEED_EVERY_MS, LIMITS, maxSeconds, utcDay } from '../src/config'
 import type { FeedReply, Save, ServerMessage, State } from '../src/types'
 
 // D1 history only; nothing here identifies a person.
@@ -30,7 +30,8 @@ export class Bob extends DurableObject<Cloudflare.Env> {
         CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), born_at INTEGER, deadline INTEGER, died_at INTEGER, total_feeds INTEGER, last_country TEXT);
         CREATE TABLE IF NOT EXISTS countries (code TEXT PRIMARY KEY, feeds INTEGER);
         CREATE TABLE IF NOT EXISTS closest (code TEXT, save_ms INTEGER);
-        CREATE TABLE IF NOT EXISTS feeders (visitor TEXT, day TEXT, save TEXT, PRIMARY KEY (visitor, day));
+        CREATE TABLE IF NOT EXISTS recent (visitor TEXT PRIMARY KEY, at INTEGER, save TEXT);
+        DROP TABLE IF EXISTS feeders;
         CREATE TABLE IF NOT EXISTS bot (id INTEGER PRIMARY KEY CHECK (id = 1), at INTEGER, save_ms INTEGER);
         CREATE TABLE IF NOT EXISTS flowers (visitor TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS ips (hash TEXT, day TEXT, feeds INTEGER, PRIMARY KEY (hash, day));
@@ -112,9 +113,9 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     }
   }
 
-  /** What this visitor did today, if anything. */
-  today(visitor: string): Save | null {
-    const row = this.sql.exec<{ save: string }>('SELECT save FROM feeders WHERE visitor = ? AND day = ?', visitor, utcDay(Date.now())).toArray()[0]
+  /** This visitor's last feed, while they still have to wait for the next one. */
+  recent(visitor: string): Save | null {
+    const row = this.sql.exec<{ save: string }>('SELECT save FROM recent WHERE visitor = ? AND at > ?', visitor, Date.now() - FEED_EVERY_MS).toArray()[0]
     return row ? (JSON.parse(row.save) as Save) : null
   }
 
@@ -127,7 +128,7 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     if (!this.checkDeath()) return false
     if (this.flowered(visitor)) return true
     const fromIp = this.sql.exec<{ feeds: number }>("SELECT feeds FROM ips WHERE hash = ? AND day = 'flower'", ipHash).toArray()[0]?.feeds ?? 0
-    if (fromIp >= LIMITS.feedsPerIpPerDay) return false
+    if (fromIp >= LIMITS.feedsPerIp) return false
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('INSERT INTO flowers VALUES (?)', visitor)
       this.sql.exec("INSERT INTO ips VALUES (?, 'flower', 1) ON CONFLICT (hash, day) DO UPDATE SET feeds = feeds + 1", ipHash)
@@ -147,29 +148,31 @@ export class Bob extends DurableObject<Cloudflare.Env> {
     this.attempts.set(ipHash, { minute, count })
     if (count > LIMITS.attemptsPerIpPerMinute) return { ok: false, reason: 'busy' }
 
-    const already = this.today(visitor)
+    const already = this.recent(visitor)
     if (already) return { ok: false, reason: 'fed', me: already, state: this.snapshot() }
 
     const day = utcDay(now)
-    const fromIp = this.sql.exec<{ feeds: number }>('SELECT feeds FROM ips WHERE hash = ? AND day = ?', ipHash, day).toArray()[0]?.feeds ?? 0
-    if (fromIp >= LIMITS.feedsPerIpPerDay) return { ok: false, reason: 'busy' }
+    // the `day` column of ips holds the number of the current waiting period
+    const period = String(Math.floor(now / FEED_EVERY_MS))
+    const fromIp = this.sql.exec<{ feeds: number }>('SELECT feeds FROM ips WHERE hash = ? AND day = ?', ipHash, period).toArray()[0]?.feeds ?? 0
+    if (fromIp >= LIMITS.feedsPerIp) return { ok: false, reason: 'busy' }
 
     const m = this.meta()
     const number = m.total_feeds + 1
     const saveMs = m.deadline - now
-    const me: Save = { id: crypto.randomUUID(), saveMs, number, code, pct: (saveMs / (maxSeconds(m.total_feeds) * 1000)) * 100, day }
+    const me: Save = { id: crypto.randomUUID(), saveMs, number, code, pct: (saveMs / (maxSeconds(m.total_feeds) * 1000)) * 100, at: now }
     const deadline = now + Math.round(maxSeconds(number) * 1000)
 
     this.ctx.storage.transactionSync(() => {
       this.sql.exec('UPDATE meta SET deadline = ?, total_feeds = ?, last_country = ?', deadline, number, code)
       this.sql.exec('DELETE FROM bot')
-      this.sql.exec('INSERT INTO feeders VALUES (?, ?, ?)', visitor, day, JSON.stringify(me))
-      this.sql.exec('INSERT INTO ips VALUES (?, ?, 1) ON CONFLICT (hash, day) DO UPDATE SET feeds = feeds + 1', ipHash, day)
+      this.sql.exec('INSERT OR REPLACE INTO recent VALUES (?, ?, ?)', visitor, now, JSON.stringify(me))
+      this.sql.exec('INSERT INTO ips VALUES (?, ?, 1) ON CONFLICT (hash, day) DO UPDATE SET feeds = feeds + 1', ipHash, period)
       this.sql.exec('INSERT INTO countries VALUES (?, 1) ON CONFLICT (code) DO UPDATE SET feeds = feeds + 1', code)
       this.sql.exec('INSERT INTO closest VALUES (?, ?)', code, saveMs)
       this.sql.exec('DELETE FROM closest WHERE rowid NOT IN (SELECT rowid FROM closest ORDER BY save_ms LIMIT 5)')
-      this.sql.exec('DELETE FROM feeders WHERE day < ?', day)
-      this.sql.exec('DELETE FROM ips WHERE day < ?', day)
+      this.sql.exec('DELETE FROM recent WHERE at <= ?', now - FEED_EVERY_MS)
+      this.sql.exec('DELETE FROM ips WHERE day < ?', period)
     })
     // the reply is not sent until these writes are on disk (Durable Object output gate)
     await this.schedule()

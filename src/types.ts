@@ -1,4 +1,4 @@
-export type Save = { id: string; saveMs: number; number: number; code: string; pct: number; day: string }
+export type Save = { id: string; saveMs: number; number: number; code: string; pct: number; at: number }
 
 export type State = {
   /** server time when this was made, for the clock offset */

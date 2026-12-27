@@ -100,7 +100,7 @@ if (a.state.diedAt) {
   assert.equal((await png('memory')).status, 404)
   assert.equal(await flower(jar), 409)
   check('each save has its own page and preview image; no flowers while he lives')
-  check(`one feed per day: second is rejected (saved with ${(first.me.saveMs / 1000).toFixed(1)}s)`)
+  check(`second feed within 5 minutes is rejected (saved with ${(first.me.saveMs / 1000).toFixed(1)}s)`)
 
   const before = (await (async () => { await sleep(1100); return state() })()).totalFeeds
   const same = await cookie()

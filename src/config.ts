@@ -13,9 +13,13 @@ export const BOT = { on: true, lastMs: 10_000 }
 /** How long before the deadline the bot steps in: at most half of a very short timer. */
 export const botLead = (totalFeeds: number) => Math.min(BOT.lastMs, maxSeconds(totalFeeds) * 500)
 
+/** One person can feed him once in this long. */
+export const FEED_EVERY_MS = 5 * 60_000
+
 export const LIMITS = {
   /** high on purpose: mobile networks put many people behind one address */
-  feedsPerIpPerDay: 30,
+  /** per FEED_EVERY_MS for feeds; in total for flowers */
+  feedsPerIp: 30,
   attemptsPerIpPerMinute: 20,
   /** at most 4 state broadcasts per second */
   broadcastMs: 250,

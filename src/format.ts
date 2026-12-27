@@ -17,4 +17,3 @@ export function span(ms: number) {
   return `${Math.floor(s / 60)}m ${pad(s % 60)}s`
 }
 
-export const msToNextUtcDay = (now: number) => 86_400_000 - (now % 86_400_000)

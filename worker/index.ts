@@ -86,7 +86,7 @@ export default {
     if (url.pathname === '/api/me' && request.method === 'GET') {
       const visitor = await visitorFrom(request, env.COOKIE_SECRET)
       if (visitor.cookie) return json({ me: null, flowered: false }, 200, visitor.cookie)
-      return json({ me: await bob.today(visitor.id), flowered: await bob.flowered(visitor.id) })
+      return json({ me: await bob.recent(visitor.id), flowered: await bob.flowered(visitor.id) })
     }
 
     if (url.pathname === '/api/feed' && request.method === 'POST') {
