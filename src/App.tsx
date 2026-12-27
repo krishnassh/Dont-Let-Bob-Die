@@ -1,6 +1,6 @@
 import { Component, lazy, memo, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Badge } from './badge'
-import { BOT, FEED_EVERY_MS, GAME } from './config'
+import { FEED_EVERY_MS, GAME, RESCUE } from './config'
 import { LEVELS, levelFor } from './levels'
 import { countryName, Flag } from './flags'
 import { useParams } from 'react-router'
@@ -136,11 +136,7 @@ function Stats({ game }: { game: Game }) {
           {num(GAME.halfLifeFeeds)} feeds, down to {GAME.minSeconds} seconds. Right now it is <b>{clock(game.maxMs)}</b>.
         </li>
         <li>Bob levels up as people feed him: {LEVELS.slice(1).map((l) => `${l.name} at ${num(l.at)} feeds`).join(', ')}.</li>
-        {BOT.on ? (
-          <li>Madagascar Bot is a robot, not a person. If the last {BOT.lastMs / 1000} seconds arrive, it feeds Bob. Its saves are not counted anywhere.</li>
-        ) : (
-          <li>If the timer hits zero, Bob is gone. No second chance.</li>
-        )}
+        {!RESCUE.on && <li>If the timer hits zero, Bob is gone. No second chance.</li>}
       </ul>
       <footer>
         <p>Bob has no official coin.</p>
@@ -206,7 +202,7 @@ export default function App() {
               {!state ? 'WAKING BOB…' : game.feeding ? 'FEEDING…' : 'FEED BOB'}
             </button>
             {game.problem && <p className="note problem" role="alert">{game.problem}</p>}
-              <p className="note">One feed per person every {FEED_EVERY_MS / 60_000} minutes. {BOT.on ? 'If nobody does, Madagascar Bot 🤖 steps in at the last second.' : "If the timer hits zero, he's gone forever."}</p>
+              <p className="note">One feed per person every {FEED_EVERY_MS / 60_000} minutes. {!RESCUE.on && "If the timer hits zero, he's gone forever."}</p>
             </>
           )}
         </div>

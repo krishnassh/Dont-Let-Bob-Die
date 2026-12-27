@@ -10,8 +10,6 @@ export type State = {
   lastCountry: string | null
   viewers: number
   flowers: number
-  /** the bot's last save, until a person feeds him again */
-  bot: { at: number; saveMs: number } | null
   countries: { code: string; feeds: number }[]
   closest: { code: string; saveMs: number }[]
 }

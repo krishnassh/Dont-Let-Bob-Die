@@ -33,7 +33,6 @@ export function useGame() {
       let others = next.totalFeeds - before.totalFeeds
       if (others > 0 && myFeedInFlight.current) others--
       for (let i = 0; i < Math.min(others, 10); i++) sendSnack()
-      if (next.bot && next.bot.at !== before.bot?.at) sendSnack()
     }
     latest.current = next
     setState(next)
